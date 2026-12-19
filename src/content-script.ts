@@ -20,7 +20,11 @@ const SETTLE_MILLISECONDS = 600;
 /** How often to look whether the address changed, on shops that change product without a load. */
 const ADDRESS_CHECK_MILLISECONDS = 1000;
 
-/** The notice's look, in the family's tokens, Same Size's blue its accent. */
+/**
+ * The notice's look, in the family's tokens, Same Size's blue its accent. Light only: it sits on
+ * the shop's own white page, which stays white when the computer is in dark mode, so dark-mode
+ * colours would put pale grey text on white.
+ */
 const NOTICE_STYLE = `
 :host { all: initial; display: block; margin: 6px 0 10px; }
 .notice {
@@ -28,9 +32,6 @@ const NOTICE_STYLE = `
   font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--muted);
   display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap;
-}
-@media (prefers-color-scheme: dark) {
-  .notice { --ink: #f5f1e8; --muted: #a9adb8; --accent: #9cc7ea; --wash: #1d2a3a; }
 }
 .mark { font-weight: 700; color: var(--accent); letter-spacing: 0.02em; }
 .notice.shrunk {

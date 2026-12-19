@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Same Size</title>
+  <!-- The family's icon: a 96-pixel rounded square in the deep accent, centred in 128, a white glyph
+       and one bright mark. Here a package, with a bright line where its top used to be: the
+       package shrank. -->
+  <rect x="16" y="16" width="96" height="96" rx="22" fill="#1f5c8a"/>
+  <line x1="36" y1="38" x2="92" y2="38" stroke="#9cc7ea" stroke-width="6" stroke-linecap="round" stroke-dasharray="8 8"/>
+  <rect x="42" y="54" width="44" height="40" rx="5" fill="#ffffff"/>
+  <rect x="42" y="54" width="44" height="9" rx="3" fill="#dce8f3"/>
+  <path d="M64 41 L64 49 M59 45 L64 50 L69 45" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

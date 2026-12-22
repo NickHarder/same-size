@@ -38,6 +38,24 @@ function amazonPage(): string {
   </body></html>`;
 }
 
+/** A made-up family of two sizes, in Amazon's markup of December 2026. */
+const LARGE_ID = "B0EXAMPL18";
+const SMALL_ID = "B0EXAMPL16";
+const LARGE = `https://www.amazon.com/dp/${LARGE_ID}`;
+
+/** The family's page, showing the large size. */
+function amazonFamilyPage(): string {
+  const button = (id: string, state: string): string =>
+    `<li data-asin="${id}"><span class="a-button ${state}">Size</span></li>`;
+  return `<!doctype html><html lang="en"><body>
+    <span id="productTitle">Example Oat Cereal, 18.8 oz</span>
+    <div id="inline-twister-row-size_name">
+      <span id="inline-twister-expanded-dimension-text-size_name">18.8 Ounce (Pack of 1)</span>
+      <ul>${button(LARGE_ID, "a-button-selected")}${button(SMALL_ID, "")}</ul></div>
+    <div id="corePriceDisplay_desktop_feature_div"><span class="priceToPay">$4.47</span></div>
+    <input type="hidden" id="ASIN" value="${LARGE_ID}"></body></html>`;
+}
+
 /** A made-up page in Walmart's markup, showing the single or the pack. */
 function walmartPage(isPack: boolean): string {
   return `<!doctype html><html lang="en"><body>
@@ -53,7 +71,11 @@ beforeAll(async () => {
   context = browser.context;
   await context.route(/^https:\/\/www\.(amazon|walmart|target)\.com\//, (route) => {
     const address = route.request().url();
-    const body = address.includes("amazon") ? amazonPage() : walmartPage(address === SUGAR_PACK);
+    const body = address.startsWith(LARGE)
+      ? amazonFamilyPage()
+      : address.includes("amazon")
+        ? amazonPage()
+        : walmartPage(address === SUGAR_PACK);
     return route.fulfill({ contentType: "text/html", body });
   });
 });
@@ -110,6 +132,58 @@ describe("Same Size, end to end", () => {
     expect(first.words).toContain("9% smaller than when you last saw it");
     expect(first.words).toContain("Unit price: 27.7¢/oz then, 30.6¢/oz now.");
     expect((await noticeOnVisit()).words).toContain("9% smaller than it was 18 Ounce on");
+  });
+
+  it("follows a new size chosen on Amazon, which changes its page before its address", async () => {
+    const page = await open(LARGE);
+    expect((await noticeOn(page)).words).toContain("18.8 Ounce · 23.8¢/oz");
+    // The size's words come first, beside the old product, for longer than two readings.
+    await page.evaluate((smallId) => {
+      document.querySelector(".a-button-selected")?.classList.remove("a-button-selected");
+      const sizeWords = document.querySelector(
+        "#inline-twister-expanded-dimension-text-size_name",
+      ) as HTMLElement;
+      sizeWords.textContent = "16.8 Ounce (Pack of 1)";
+      document
+        .querySelector(`li[data-asin="${smallId}"] .a-button`)
+        ?.classList.add("a-button-selected");
+    }, SMALL_ID);
+    const saidWhileChanging: string[] = [];
+    for (let reading = 0; reading < 15; reading += 1) {
+      saidWhileChanging.push(...(await noticesOn(page)).map(({ words }) => words));
+      await page.waitForTimeout(200);
+    }
+    expect(saidWhileChanging.filter((words) => words.includes("smaller"))).toEqual([]);
+    await page.evaluate((smallId) => {
+      (document.querySelector("#productTitle") as HTMLElement).textContent =
+        "Example Oat Cereal, 16.8 oz";
+      (document.querySelector(".priceToPay") as HTMLElement).textContent = "$3.99";
+      document.querySelector("#ASIN")?.setAttribute("value", smallId);
+    }, SMALL_ID);
+    await page.waitForTimeout(400);
+    await page.evaluate((smallId) => history.pushState({}, "", `/dp/${smallId}?th=1`), SMALL_ID);
+    await expect
+      .poll(async () => (await noticesOn(page)).map(({ words }) => words), { timeout: 5000 })
+      .toEqual(["Same Size: 16.8 Ounce · 23.8¢/oz · Size saved. You’ll be told if it shrinks."]);
+    await page.close();
+    // The large size was not remembered as a smaller one.
+    const large = await open(LARGE);
+    expect((await noticeOn(large)).words).toContain("18.8 Ounce · 23.8¢/oz · Same size since");
+    await large.close();
+  });
+
+  it("lines up with a title set in from the column's edge, as Target's is", async () => {
+    servedStyle = "#productTitle { display: block; margin: 0 24px; padding-left: 4px; }";
+    const page = await open(CEREAL);
+    await noticeOn(page);
+    const [titleLeft, noticeLeft] = await page.evaluate(() => {
+      const words = document.createRange();
+      words.selectNodeContents(document.querySelector("#productTitle") as Element);
+      const notice = document.querySelector("same-size-notice") as Element;
+      return [words.getBoundingClientRect().left, notice.getBoundingClientRect().left];
+    });
+    expect(noticeLeft).toBe(titleLeft);
+    await page.close();
   });
 
   it("lists it in the popup, forgets it when asked, and remembers it again on Undo", async () => {

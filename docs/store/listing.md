@@ -71,7 +71,7 @@ https://nickharder.github.io/plot-armor-site/same-size/privacy.html (the same te
 
 ## Notes for the reviewer
 
-Open any food product on walmart.com or target.com: a line starting "Same Size:" appears under its
+Open any food product on amazon.com, walmart.com or target.com: a line starting "Same Size:" appears under its
 name within a few seconds. The shrunk notice needs a product whose size changed between two visits,
 so the welcome page, opened on install, shows an example.
 

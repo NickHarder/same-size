@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { type PackageSize, packageSizeOf, unitPriceOf } from "../src/size.ts";
+import { type PackageSize, packageSizeOf, settledByShelf, unitPriceOf } from "../src/size.ts";
 import shopTitles from "./shop-titles.json" with { type: "json" };
 
 /** Read a size, failing the test when there is none. */
@@ -39,6 +39,7 @@ describe("package sizes", () => {
       dimension: "count",
       baseQuantity: 12,
       countBeside: null,
+      pricedQuantity: 12,
       shownAs: "12 Double Rolls",
     });
     expect(sizeOf("Tide PODS Laundry Detergent, 81 Count").baseQuantity).toBe(81);
@@ -68,6 +69,27 @@ describe("package sizes", () => {
     expect(wipes).toMatchObject({ baseQuantity: 378, countBeside: 9 });
     expect(unitPriceOf(1889, wipes)).toBeNull();
     expect(sizeOf("Coffee Pods, 60 Count (6 Packs of 10)").baseQuantity).toBe(60);
+  });
+
+  it("reads the ways shops write how many", () => {
+    expect(sizeOf("Friskies Wet Cat Food, (24) 5.5 oz. Cans").shownAs).toBe("24 x 5.5 oz.");
+    expect(sizeOf("SKIPPY Creamy Peanut Butter, 16.3oz x8").shownAs).toBe("8 x 16.3oz");
+    expect(sizeOf("Coconut Oil Shampoo 16.9oz*2").shownAs).toBe("2 x 16.9oz");
+    expect(sizeOf("Crest Pro-Health Toothpaste (4.3oz) Triple Pack").shownAs).toBe("3 x 4.3oz");
+    expect(sizeOf("Vitamin C Gummies - 2x63ct Bottles (126 Gummies)").shownAs).toBe("2 x 63ct");
+    expect(sizeOf("Black Tea Bags, 600 Count (100 Count 6-Pack)").baseQuantity).toBe(600);
+    expect(sizeOf("Paper Plates, 880 Count (4 Pack of 220)").baseQuantity).toBe(880);
+    expect(sizeOf("Zest 8-Bar Soap, 4 Ounce per bar, 8 bars, 32 Ounce").shownAs).toBe(
+      "8 x 4 Ounce",
+    );
+  });
+
+  it("does not multiply the whole count of a box by the packs it comes in", () => {
+    for (const words of ["Baby Wipes, 11 Packs, 704 Wipes", "Baby Wipes, 11-Pack (704 Wipes)"]) {
+      const wipes = sizeOf(words);
+      expect(wipes).toMatchObject({ baseQuantity: 704, shownAs: "704 Wipes, 11 pack" });
+      expect(unitPriceOf(1697, wipes)).toBeNull();
+    }
   });
 
   it("counts eggs by the dozen", () => {
@@ -109,6 +131,8 @@ describe("package sizes", () => {
     expect(sizeOf("Overnight Diapers, Size 5 (27+ lbs), 44 Ct").shownAs).toBe("44 Ct");
     expect(sizeOf("Pain Reliever 200 mg, 300 Tablets").shownAs).toBe("300 Tablets");
     expect(sizeOf("Protein Bar, 20g Protein, 2.1 oz").shownAs).toBe("2.1 oz");
+    expect(packageSizeOf("Premier Protein 30g High Protein Powder, 17 Servings")).toBeNull();
+    expect(sizeOf("Whey Protein Powder, 500 g").shownAs).toBe("500 g");
     expect(sizeOf("Tall Kitchen Trash Bags, 13 Gallon, 40 Bags").shownAs).toBe("40 Bags");
     expect(packageSizeOf("Phone, 5G, Black")).toBeNull();
     expect(packageSizeOf("12-Cup Coffee Maker")).toBeNull();
@@ -134,6 +158,40 @@ describe("package sizes", () => {
     packageSizeOf("1 oz ".repeat(50_000));
     packageSizeOf("12 a b ".repeat(50_000));
     expect(performance.now() - startedAt).toBeLessThan(200);
+  });
+
+  it("lets the shop's own unit price settle what the words leave open", () => {
+    const chips = sizeOf("Ruffles Variety Pack 1oz Bags, 40 Count");
+    const eachBag = settledByShelf(chips, 2379, "($0.59 / ounce)");
+    expect(unitPriceOf(2379, eachBag)?.centsPerUnit).toBeCloseTo(59.5, 1);
+    expect(eachBag).toEqual({ ...chips, pricedQuantity: eachBag.pricedQuantity });
+    const cookies = sizeOf("Mini Soft Baked Cookies, 10 ct, 10 oz");
+    const wholeBox = settledByShelf(cookies, 573, "($0.57 / ounce)");
+    expect(unitPriceOf(573, wholeBox)?.centsPerUnit).toBeCloseTo(57.3, 1);
+    const rolls = sizeOf("Bath Tissue, 48 rolls, 500 sheets");
+    expect(unitPriceOf(5594, settledByShelf(rolls, 5594, "($0.23 / 100 Sheets)"))).toMatchObject({
+      unitName: "100 sheets",
+    });
+  });
+
+  it("shows no unit price that contradicts the shop's", () => {
+    const wholeWeight = sizeOf("Spice & Herb Set, 24 Pack - 105.3 oz");
+    expect(unitPriceOf(10900, settledByShelf(wholeWeight, 10900, "($1.03 / ounce)"))).toBeNull();
+  });
+
+  it("keeps its own unit price where the shop's says nothing of the size", () => {
+    const rolls = sizeOf("Toilet Paper, 12 Triple Rolls");
+    const chips = sizeOf("Variety Pack, 18 Count");
+    for (const [size, priceCents, shelfWords] of [
+      [rolls, 568, "($0.20 / 100 Sheets)"],
+      [chips, 999, "($9.99 / count)"],
+      [chips, 110, "($1.10 / count)"],
+      [chips, 999, "($0.31 / load)"],
+      [chips, 999, "($ / count)"],
+      [chips, 999, ""],
+    ] as const) {
+      expect(settledByShelf(size, priceCents, shelfWords)).toBe(size);
+    }
   });
 
   it("works out the price per ounce, fluid ounce or item", () => {

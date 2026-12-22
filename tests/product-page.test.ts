@@ -82,6 +82,15 @@ describe("product pages", () => {
     });
   });
 
+  it("settles the unit price by the one Amazon prints", () => {
+    const page =
+      pageOf(`<span id="productTitle">Potato Chips Variety Pack, 1 oz Bags, 40 Count</span>
+      <div id="corePriceDisplay_desktop_feature_div"><span class="priceToPay">$23.79</span>
+        <span class="pricePerUnit">(<span class="a-price"><span class="a-offscreen">$0.59</span><span aria-hidden="true">$0.59</span></span> / ounce)</span></div>`);
+    const size = readProductPage(page, "https://www.amazon.com/dp/B00I8G7PVK")?.size;
+    expect(size?.pricedQuantity).toBeCloseTo(1134, 0);
+  });
+
   it("says nothing while Amazon is between two sizes", () => {
     const pageWith = (chosen: string) =>
       pageOf(`<span id="productTitle">Oat Cereal, 18 oz</span>

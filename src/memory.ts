@@ -39,7 +39,7 @@ const SIZES_KEPT = 6;
 const SAME_SIZE_TOLERANCE = 0.015;
 
 /**
- * Past this share the listing sells a different package (a six-pack become a single), not a
+ * From this share on the listing sells a different package (a pack of two become a single), not a
  * product that shrank.
  */
 const DIFFERENT_PACKAGE_SHARE = 0.5;
@@ -82,7 +82,8 @@ function changeBetween(before: SeenSize, now: SeenSize): SizeChange | null {
     return null;
   }
   const isFarOff =
-    changeShare < -DIFFERENT_PACKAGE_SHARE || changeShare > 1 / DIFFERENT_PACKAGE_SHARE - 1;
+    changeShare <= SAME_SIZE_TOLERANCE - DIFFERENT_PACKAGE_SHARE ||
+    changeShare >= 1 / DIFFERENT_PACKAGE_SHARE - 1 - SAME_SIZE_TOLERANCE;
   return {
     kind: isFarOff ? "different-package" : changeShare < 0 ? "smaller" : "bigger",
     before,
@@ -190,12 +191,18 @@ function seenSizeFrom(value: unknown): SeenSize | null {
   const firstSeenAt = stored.firstSeenAt ?? stored.seenAtMilliseconds;
   const lastSeenAt = stored.lastSeenAt ?? stored.seenAtMilliseconds;
   const countBeside = stored.countBeside ?? null;
+  // Until version 0.1.1 a price paid for the whole size, unless a count stood beside it.
+  const pricedQuantity =
+    stored.pricedQuantity === undefined && countBeside === null
+      ? baseQuantity
+      : (stored.pricedQuantity ?? null);
   if (
     !(dimension === "weight" || dimension === "volume" || dimension === "count") ||
     !(isAmount(baseQuantity) && baseQuantity > 0) ||
     typeof shownAs !== "string" ||
     !(priceCents === null || isAmount(priceCents)) ||
     !(countBeside === null || isAmount(countBeside)) ||
+    !(pricedQuantity === null || (isAmount(pricedQuantity) && pricedQuantity > 0)) ||
     !isAmount(firstSeenAt) ||
     !isAmount(lastSeenAt)
   ) {
@@ -206,6 +213,7 @@ function seenSizeFrom(value: unknown): SeenSize | null {
     dimension,
     baseQuantity,
     countBeside,
+    pricedQuantity,
     shownAs,
     sizeSource,
     firstSeenAt,

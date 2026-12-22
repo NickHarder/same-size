@@ -15,7 +15,6 @@ import { chromium, type Page } from "playwright";
 import { takeShots } from "./promo-shots.ts";
 import {
   beforeAfterPictures,
-  cardPicture,
   croppedPicture,
   type FamilyMember,
   familyClosingLine,
@@ -68,6 +67,9 @@ const LISTING_HEIGHT = 328;
 
 /** The listing's name, notice and price, without its picture. */
 const LISTING_WORDS = { x: 236, y: 43, width: 404, height: 206 } as const;
+
+/** The same, ending above the button: the marquee's card is as tall as what it shows. */
+const LISTING_NOTICE = { x: 236, y: 40, width: 404, height: 180 } as const;
 
 /** The popup's width in CSS pixels, and its part with the shops and what got smaller. */
 const POPUP_WIDTH = 320;
@@ -164,7 +166,7 @@ async function main(): Promise<void> {
         marqueeTilePage(
           fontFaceCss,
           sameSize,
-          cardPicture(dataAddressOf(shots.listingAfter), 720, 440),
+          croppedPicture(dataAddressOf(shots.listingAfter), LISTING_WIDTH, LISTING_NOTICE, 1.78),
         ),
       ),
     );

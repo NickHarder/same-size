@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Same Size",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Remembers package sizes on Amazon, Walmart and Target and tells you when one shrank. Nothing leaves your browser.",
   "minimum_chrome_version": "122",
   "icons": {

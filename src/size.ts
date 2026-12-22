@@ -450,7 +450,7 @@ export function settledByShelf(
 ): PackageSize {
   const [, dollars, unit] = /\$([\d.,]+)[^/]*\/\s?([^)]+)/.exec(shelfWords) ?? [];
   const [kind, unitsEach] = SHELF_UNITS[unit?.trim().toLowerCase() ?? ""] ?? [];
-  const shelfCents = Number(dollars?.replaceAll(",", "")) * 100;
+  const shelfCents = Math.round(Number(dollars?.replaceAll(",", "")) * 100);
   const isOneKind =
     size.dimension === "count"
       ? kind === "items" && /sheets/i.test(unit ?? "") === isSheets(size)

@@ -185,6 +185,7 @@ describe("package sizes", () => {
     for (const [size, priceCents, shelfWords] of [
       [rolls, 568, "($0.20 / 100 Sheets)"],
       [chips, 999, "($9.99 / count)"],
+      [chips, 110, "($1.10 / count)"],
       [chips, 999, "($0.31 / load)"],
       [chips, 999, "($ / count)"],
       [chips, 999, ""],

@@ -69,6 +69,10 @@ const LISTING_HEIGHT = 328;
 /** The listing's name, notice and price, without its picture. */
 const LISTING_WORDS = { x: 236, y: 43, width: 404, height: 206 } as const;
 
+/** The popup's width in CSS pixels, and its part with the shops and what got smaller. */
+const POPUP_WIDTH = 320;
+const POPUP_LIST = { x: 0, y: 110, width: POPUP_WIDTH, height: 262 } as const;
+
 /** Draw every store image. */
 async function main(): Promise<void> {
   mkdirSync(STORE_IMAGES_FOLDER, { recursive: true });
@@ -132,7 +136,7 @@ async function main(): Promise<void> {
       await screenshot(
         "Find everything that shrank in one list.",
         "Turn off a shop, or forget what it remembers.",
-        cardPicture(dataAddressOf(shots.popup), 640, pictureAreaHeightInPixels.withSubline),
+        croppedPicture(dataAddressOf(shots.popup), POPUP_WIDTH, POPUP_LIST, 1.9),
       ),
     );
     writeStoreImage(

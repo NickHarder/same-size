@@ -14,12 +14,16 @@ export interface NoticeView {
 }
 
 /**
- * Write a unit price as a shelf label does: "27.7¢/oz", "$1.23/fl oz", "4.5¢ each".
+ * Write a unit price as a shelf label does: "27.7¢/oz", "$1.23/fl oz", "4.5¢ each", "24.0¢ per 100".
  *
  * @param unitPrice - The unit price.
  * @returns The words.
  */
 export function unitPriceWords(unitPrice: UnitPrice): string {
+  if (unitPrice.unitName === "item" && unitPrice.centsPerUnit < 1) {
+    // Sheets and swabs: "0.2¢ each" would round a shrunk package's price back to the same.
+    return `${(unitPrice.centsPerUnit * 100).toFixed(1)}¢ per 100`;
+  }
   const unitSuffix = unitPrice.unitName === "item" ? " each" : `/${unitPrice.unitName}`;
   const tenthsOfCents = unitPrice.centsPerUnit.toFixed(1);
   return Number(tenthsOfCents) < 100

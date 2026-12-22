@@ -256,8 +256,11 @@ async function beginVisit(staleContent: string): Promise<void> {
     removeNotice();
     return;
   }
-  visit = new Visit(staleContent);
-  visit.watch();
+  // A search or a cart is not read at all: the shopper's next product begins a visit.
+  if (addressedProductId(location.href) !== null) {
+    visit = new Visit(staleContent);
+    visit.watch();
+  }
 }
 
 /** The product the address named when the visit began. */

@@ -25,7 +25,7 @@ function noticeAfter(...visits: readonly [SeenSize, ...SeenSize[]]): NoticeView 
   let record: ProductRecord | null = null;
   let last = visits[0];
   for (const visit of visits) {
-    record = recordAfter(record, "Cereal", "x", visit);
+    record = recordAfter(record, `Cereal, ${visit.shownAs}`, "x", visit);
     last = visit;
   }
   return noticeView(verdictOf(record as ProductRecord, last.lastSeenAt), last, last.lastSeenAt);

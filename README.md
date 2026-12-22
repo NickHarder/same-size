@@ -33,6 +33,8 @@ npm run typecheck && npm run lint && npm test
 npm run e2e         # build, then the extension in Chromium on made-up product pages
 npm run package     # same-size-<version>.zip for the Chrome Web Store
 node tools/make-icons.ts   # redraw the PNG icons from src/icons/*.svg
+node tools/make-store-images.ts   # after a build: store/images/
+node tools/make-promo-videos.ts   # after a build, with ffmpeg: store/promo-*.mp4
 ```
 
 ## Layout
@@ -46,6 +48,8 @@ node tools/make-icons.ts   # redraw the PNG icons from src/icons/*.svg
 | `src/settings.ts` | The main switch and each shop's. |
 | `src/content-script.ts` | Watches a visit until the page settles; compares, remembers and draws the notice under the title. |
 | `tests/shop-titles.json` | Titles and shelf prices as Walmart and Target wrote them, which the reader is checked against. |
+| `docs/store/listing.md`, `store/` | The Chrome Web Store listing, its images and videos. |
+| `tools/demo-shop.ts`, `tools/promo-shots.ts` | The made-up shop's page the store pictures are taken on. |
 | `src/popup.*`, `src/welcome.html`, `src/privacy.html` | The family's popup, welcome page and privacy page. |
 
 ## Not built yet

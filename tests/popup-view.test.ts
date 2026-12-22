@@ -23,7 +23,7 @@ function seenAt(title: string, ...sizes: string[]): StoredProduct {
     return recordAfter(before, title, ADDRESS, {
       ...size,
       ...day,
-      sizeSource: "title",
+      sizeSource: "size-choice",
       priceCents: 499,
     });
   }, null);

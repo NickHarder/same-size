@@ -62,6 +62,19 @@ describe("package sizes", () => {
     expect(sizeOf("Bars, 12 Count, Pack of 12").baseQuantity).toBe(12);
   });
 
+  it("does not multiply a pack written after the whole package", () => {
+    expect(sizeOf("Protein Bars - 7.76oz/4pk").baseQuantity).toBeCloseTo(220, 0);
+    const wipes = sizeOf("Baby Wipes - 378ct - 9pk");
+    expect(wipes).toMatchObject({ baseQuantity: 378, countBeside: 9 });
+    expect(unitPriceOf(1889, wipes)).toBeNull();
+    expect(sizeOf("Coffee Pods, 60 Count (6 Packs of 10)").baseQuantity).toBe(60);
+  });
+
+  it("counts eggs by the dozen", () => {
+    expect(sizeOf("Large Eggs - 1.5 dz").baseQuantity).toBe(18);
+    expect(sizeOf("Large Eggs, 1 Dozen").baseQuantity).toBe(12);
+  });
+
   it("reads the whole and the part of a pack once", () => {
     expect(sizeOf("6 Pack, 12 oz (72 oz total)").shownAs).toBe("6 x 12 oz");
     expect(sizeOf("72 oz total, 6 Pack of 12 oz bags").baseQuantity).toBeCloseTo(6 * 340.2, 0);

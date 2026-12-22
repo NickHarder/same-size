@@ -82,6 +82,18 @@ describe("product pages", () => {
     });
   });
 
+  it("says nothing while Amazon is between two sizes", () => {
+    const pageWith = (chosen: string) =>
+      pageOf(`<span id="productTitle">Oat Cereal, 18 oz</span>
+      <div id="inline-twister-row-size_name">
+        <span id="inline-twister-expanded-dimension-text-size_name">16 Ounce (Pack of 1)</span>
+        <li data-asin="B0EXAMPL18"><span class="a-button ${chosen}"></span></li></div>
+      <input type="hidden" id="ASIN" value="B0EXAMPL18">`);
+    const address = "https://www.amazon.com/dp/B0EXAMPL18";
+    expect(readProductPage(pageWith(""), address)).toBeNull();
+    expect(readProductPage(pageWith("a-button-selected"), address)?.size?.shownAs).toBe("16 Ounce");
+  });
+
   it("reads a Walmart page", () => {
     const page = pageOf(`
       <nav aria-label="breadcrumb"><a>Food</a>/<a>Baking</a></nav>

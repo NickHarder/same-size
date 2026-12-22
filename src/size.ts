@@ -91,10 +91,6 @@ const MEASURE_PATTERN = new RegExp(`${NUMBER}\\s?-?\\s?(${ANY_UNIT})(?![a-z])`, 
  * protein"), what a roll is said to be worth ("= 24 Regular Rolls"), and mobile networks ("5G").
  */
 const NOT_THE_SIZE: readonly RegExp[] = [
-  new RegExp(
-    `(?<![\\d.a-z])\\d+(?:\\.\\d+)?(?:-|–| to )\\d+(?:\\.\\d+)?\\s?(?:${ANY_UNIT})(?![a-z])`,
-    "gi",
-  ),
   /(?<!size )(?<![\d.a-z])\d+(?:\.\d+)?\s?(?:lbs?\.?|pounds?|kg)?\s?(?:-|–|to)\s?\d+(?:\.\d+)?\s?(?:lbs?\.?|pounds?|kg)(?![a-z])/gi,
   /\d+(?:\.\d+)?\s?(?:\+|and up)\s?(?:lbs?\.?|pounds?|kg)(?![a-z])/gi,
   /\d+(?:\.\d+)?\s?(?:lbs?\.?|pounds?|kg)\s?(?:\+|and up|and over|capacity)/gi,
@@ -104,19 +100,37 @@ const NOT_THE_SIZE: readonly RegExp[] = [
   /(?<![\d.])[2-6]G\b/g,
 ];
 
+/** A range of any unit, "12-15 ct": no one size. */
+const RANGE_OF_UNITS = new RegExp(
+  `(?<![\\d.a-z])\\d+(?:\\.\\d+)?(?:-|–| to )\\d+(?:\\.\\d+)?\\s?(?:${ANY_UNIT})(?![a-z])`,
+  "gi",
+);
+
+/** What any range has. Chrome compiles a pattern on first use, and the ones with units are slow. */
+const MAYBE_A_RANGE = /\d(?:-|–| to )\d/i;
+
 /** Bags sold by the bag: the gallons they hold are not what is in the package. */
 const BAGS_BY_VOLUME =
   /\b(?:trash|garbage|kitchen|storage|freezer|lawn|leaf|contractor|drawstring|waste)\b.*\bbags?\b/i;
 
 /** "Pack of 6", "Case of 24", "6-Pack", "12pk", "24 Bottles", "12 x 12 fl oz". */
-const PACK_PATTERNS: readonly RegExp[] = [
-  new RegExp(
-    `\\b(?:pack|case|box|set|bundle) of (\\d+)(?![\\d.]|\\s?-?\\s?(?:${ANY_UNIT})(?![a-z]))`,
-    "i",
-  ),
-  /(?<![\d.])(\d+)[ -]?(?:pack|pk|packs)\b/i,
-  /(?<![\d.])(\d+) (?:cans|bottles)\b/i,
-  new RegExp(`(?<![\\d.])(\\d+)\\s?[x×]\\s?(?=[\\d.]+\\s?-?\\s?(?:${ANY_UNIT})(?![a-z]))`, "i"),
+const PACK_PATTERNS: readonly { readonly hint?: RegExp; readonly pattern: RegExp }[] = [
+  {
+    hint: /(?:pack|case|box|set|bundle) of \d/i,
+    pattern: new RegExp(
+      `\\b(?:pack|case|box|set|bundle) of (\\d+)(?![\\d.]|\\s?-?\\s?(?:${ANY_UNIT})(?![a-z]))`,
+      "i",
+    ),
+  },
+  { pattern: /(?<![\d.])(\d+)[ -]?(?:pack|pk|packs)\b/i },
+  { pattern: /(?<![\d.])(\d+) (?:cans|bottles)\b/i },
+  {
+    hint: /\d\s?[x×]\s?[\d.]/i,
+    pattern: new RegExp(
+      `(?<![\\d.])(\\d+)\\s?[x×]\\s?(?=[\\d.]+\\s?-?\\s?(?:${ANY_UNIT})(?![a-z]))`,
+      "i",
+    ),
+  },
 ];
 
 /** "7.76oz/4pk": Target writes the whole package first, so the four are already in the weight. */
@@ -158,8 +172,9 @@ function plainWords(productWords: string): string {
 
 /** Read how many packages a pack holds, or 1 when the words name no pack. */
 function packCountOf(words: string): number {
-  for (const packPattern of PACK_PATTERNS) {
-    const packCount = Number(packPattern.exec(words)?.[1]);
+  for (const { hint, pattern } of PACK_PATTERNS) {
+    const packCount =
+      hint === undefined || hint.test(words) ? Number(pattern.exec(words)?.[1]) : Number.NaN;
     if (Number.isInteger(packCount) && packCount > 1 && packCount <= 500) {
       return packCount;
     }
@@ -285,9 +300,13 @@ function countSizeOf(counts: readonly FoundMeasure[], words: string): PackageSiz
  * @returns The size, or null when it cannot be read with confidence.
  */
 export function packageSizeOf(productWords: string): PackageSize | null {
+  const plain = plainWords(productWords);
+  if (!/\d/.test(plain)) {
+    return null;
+  }
   const words = NOT_THE_SIZE.reduce(
     (kept, notTheSize) => kept.replace(notTheSize, " "),
-    plainWords(productWords),
+    MAYBE_A_RANGE.test(plain) ? plain.replace(RANGE_OF_UNITS, " ") : plain,
   );
   const found = measuresIn(words);
   const counts = found.filter((measure) => measure.dimension === "count");

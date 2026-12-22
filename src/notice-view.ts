@@ -31,15 +31,16 @@ export function unitPriceWords(unitPrice: UnitPrice): string {
     : `$${(unitPrice.centsPerUnit / 100).toFixed(2)}${unitSuffix}`;
 }
 
-/** Write a day as "Mar 3", with the year when it is not this year's. */
+/** The months as the notice writes them: Chrome takes milliseconds to load its own date words. */
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+/** Write a day as "Mar 3", with the year when it is not this year's: "Mar 3, 2025". */
 function dayWords(milliseconds: number, nowMilliseconds: number): string {
   const day = new Date(milliseconds);
-  const isThisYear = day.getFullYear() === new Date(nowMilliseconds).getFullYear();
-  return day.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(isThisYear ? {} : { year: "numeric" }),
-  });
+  const monthAndDay = `${MONTHS[day.getMonth()]} ${day.getDate()}`;
+  return day.getFullYear() === new Date(nowMilliseconds).getFullYear()
+    ? monthAndDay
+    : `${monthAndDay}, ${day.getFullYear()}`;
 }
 
 /** The unit price of a size, or null when its price was not on the page. */

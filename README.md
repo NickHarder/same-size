@@ -21,8 +21,9 @@ Walmart's item number, Target's TCIN), so it only knows products you have opened
 
 It would rather say nothing than something wrong. Words that name two sizes give no size; a size
 read from the title is never compared with one read from the size choice; a listing that halves or
-doubles is called a different package; and after the address changes, nothing is read until the page
-has stopped showing the product before (Walmart was measured taking three seconds).
+doubles is called a different package; and while a shop changes from one
+product or size to another, nothing is read until the page shows only the new one (Walmart was
+measured taking three seconds; Amazon shows the new size beside the old product for one).
 
 ## Build and try it
 

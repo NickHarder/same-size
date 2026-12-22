@@ -15,7 +15,7 @@ Same price. Less inside. Now you’ll know.
 The box looks the same and costs the same, but there are 16.3 ounces in it where there were 18. Same Size remembers the size of the products you open, and tells you when one got smaller.
 
 - When a package shrank: "9% smaller than when you last saw it", with both sizes, the day you saw the old one, and the price per ounce then and now.
-- From your first visit: the size and the price per ounce, fluid ounce, item or 100 sheets, right under the name.
+- From your first visit: the size and the price per ounce, fluid ounce or item, right under the name.
 - In the toolbar: a list of everything you’ve opened that got smaller.
 - Turn it off on any shop, forget one product, or forget them all.
 

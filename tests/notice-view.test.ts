@@ -41,6 +41,12 @@ describe("the notice", () => {
     expect(unitPriceWords({ centsPerUnit: 99.96, unitName: "oz" })).toBe("$1.00/oz");
   });
 
+  it("prices what costs under a cent by the hundred, as Amazon does toilet paper", () => {
+    expect(noticeAfter(seen("2100 Count (Pack of 5)", MARCH_3, 2521)).headline).toBe(
+      "5 x 2100 Count · 24.0¢ per 100",
+    );
+  });
+
   it("is quiet on a first visit, and says the size is saved", () => {
     expect(noticeAfter(seen("18 oz", MARCH_3))).toEqual({
       tone: "quiet",

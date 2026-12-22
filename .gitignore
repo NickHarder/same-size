@@ -19,3 +19,4 @@ node_modules/
 
 # The built extension: npm run build writes it.
 dist/
+same-size-*.zip

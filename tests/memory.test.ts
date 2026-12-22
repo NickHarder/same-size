@@ -8,90 +8,155 @@ import {
   type ProductRecord,
   recordAfter,
   recordFrom,
-  type Sighting,
+  type SeenSize,
   shrunkProducts,
   verdictOf,
 } from "../src/memory.ts";
 
+const DAY = 24 * 60 * 60 * 1000;
 const MARCH_3 = Date.UTC(2026, 2, 3);
 const DECEMBER_19 = Date.UTC(2026, 11, 19);
 
-/** A weight sighting in ounces. */
-function ounces(quantity: number, seenAtMilliseconds: number, priceCents = 499): Sighting {
+/** A weight in ounces, seen on one day. */
+function ounces(quantity: number, seenAt: number, more: Partial<SeenSize> = {}): SeenSize {
   return {
-    seenAtMilliseconds,
     dimension: "weight",
     baseQuantity: quantity * 28.3495,
+    countBeside: null,
     shownAs: `${quantity} oz`,
-    priceCents,
+    sizeSource: "title",
+    firstSeenAt: seenAt,
+    lastSeenAt: seenAt,
+    priceCents: 499,
+    ...more,
   };
 }
 
-/** A record of a cereal seen once at 18 oz in March. */
-function cerealSeenInMarch(): ProductRecord {
-  return recordAfter(null, "Cereal", "https://www.amazon.com/dp/B000", ounces(18, MARCH_3));
+/** The record after visits that saw these sizes, in order. */
+function visited(...seen: SeenSize[]): ProductRecord {
+  const record = seen.reduce<ProductRecord | null>(
+    (before, now) => recordAfter(before, "Cereal", "https://www.amazon.com/dp/B000", now),
+    null,
+  );
+  if (record === null) {
+    throw new TypeError("a test needs a visit");
+  }
+  return record;
+}
+
+/** What the last of some visits says. */
+function verdictAfter(...seen: SeenSize[]) {
+  return verdictOf(visited(...seen), seen.at(-1)?.lastSeenAt ?? 0);
 }
 
 describe("the memory", () => {
   it("says first-seen on a first visit", () => {
-    expect(verdictOf(null, ounces(18, MARCH_3))).toEqual({ kind: "first-seen" });
+    expect(verdictAfter(ounces(18, MARCH_3))).toEqual({ kind: "first-seen" });
   });
 
   it("says same-size, since the first time, when the size has not changed", () => {
-    const verdict = verdictOf(cerealSeenInMarch(), ounces(18, DECEMBER_19));
-    expect(verdict.kind).toBe("same-size");
-    expect(verdict.kind === "same-size" && verdict.since.seenAtMilliseconds).toBe(MARCH_3);
+    expect(verdictAfter(ounces(18, MARCH_3), ounces(18, DECEMBER_19))).toEqual({
+      kind: "same-size",
+      since: MARCH_3,
+    });
   });
 
   it("catches a smaller size, with how much smaller", () => {
-    const verdict = verdictOf(cerealSeenInMarch(), ounces(16.3, DECEMBER_19));
-    expect(verdict.kind).toBe("smaller");
-    if (verdict.kind === "smaller") {
-      expect(verdict.before.shownAs).toBe("18 oz");
-      expect(verdict.changeShare).toBeCloseTo(-0.094, 3);
-    }
+    const verdict = verdictAfter(ounces(18, MARCH_3), ounces(16.3, DECEMBER_19));
+    expect(verdict).toMatchObject({
+      kind: "smaller",
+      isCount: false,
+      before: { shownAs: "18 oz" },
+    });
+    expect("changeShare" in verdict && verdict.changeShare).toBeCloseTo(-0.094, 3);
+  });
+
+  it("dates the size before by the day it was last seen, with that day's price", () => {
+    const verdict = verdictAfter(
+      ounces(18, MARCH_3, { priceCents: 399 }),
+      ounces(18, DECEMBER_19 - 7 * DAY, { priceCents: 499 }),
+      ounces(16.3, DECEMBER_19),
+    );
+    expect(verdict).toMatchObject({
+      before: { firstSeenAt: MARCH_3, lastSeenAt: DECEMBER_19 - 7 * DAY, priceCents: 499 },
+    });
+  });
+
+  it("goes on saying a product shrank after the page is opened again, for ninety days", () => {
+    const shrunk = [ounces(18, MARCH_3), ounces(16.3, DECEMBER_19)] as const;
+    expect(verdictAfter(...shrunk, ounces(16.3, DECEMBER_19 + 1000)).kind).toBe("smaller");
+    expect(verdictAfter(...shrunk, ounces(16.3, DECEMBER_19 + 89 * DAY)).kind).toBe("smaller");
+    expect(verdictAfter(...shrunk, ounces(16.3, DECEMBER_19 + 91 * DAY))).toEqual({
+      kind: "same-size",
+      since: DECEMBER_19,
+    });
   });
 
   it("treats a rounding difference as the same size", () => {
-    expect(verdictOf(cerealSeenInMarch(), ounces(18.1, DECEMBER_19)).kind).toBe("same-size");
+    expect(verdictAfter(ounces(18, MARCH_3), ounces(18.1, DECEMBER_19)).kind).toBe("same-size");
   });
 
-  it("compares only sizes of the same kind", () => {
-    const countSighting: Sighting = {
-      seenAtMilliseconds: DECEMBER_19,
-      dimension: "count",
-      baseQuantity: 2,
-      shownAs: "2 count",
-      priceCents: 899,
-    };
-    expect(verdictOf(cerealSeenInMarch(), countSighting).kind).toBe("first-seen");
+  it("compares only sizes of one kind, read from one place", () => {
+    const count = ounces(2, DECEMBER_19, { dimension: "count", baseQuantity: 2 });
+    expect(verdictAfter(ounces(18, MARCH_3), count).kind).toBe("first-seen");
+    const chosen = ounces(16.3, DECEMBER_19, { sizeSource: "size-choice" });
+    expect(verdictAfter(ounces(18, MARCH_3), chosen).kind).toBe("first-seen");
   });
 
-  it("keeps each new size and the latest sighting, and lists the shrunk product", () => {
-    const afterShrink = recordAfter(
-      cerealSeenInMarch(),
-      "Cereal",
-      "https://www.amazon.com/dp/B000",
-      ounces(16.3, DECEMBER_19),
+  it("catches fewer in the package when each stays the same", () => {
+    const verdict = verdictAfter(
+      ounces(1, MARCH_3, { countBeside: 40 }),
+      ounces(1, DECEMBER_19, { countBeside: 36 }),
     );
-    expect(afterShrink.sizes.map((sighting) => sighting.shownAs)).toEqual(["18 oz", "16.3 oz"]);
-    const afterRevisit = recordAfter(
-      afterShrink,
-      "Cereal",
-      "https://www.amazon.com/dp/B000",
-      ounces(16.3, DECEMBER_19 + 1000),
-    );
-    expect(afterRevisit.sizes).toHaveLength(2);
-    expect(afterRevisit.latest.seenAtMilliseconds).toBe(DECEMBER_19 + 1000);
-    expect(shrunkProducts([afterRevisit, cerealSeenInMarch()])).toHaveLength(1);
+    expect(verdict).toMatchObject({ kind: "smaller", isCount: true });
+    expect("changeShare" in verdict && verdict.changeShare).toBeCloseTo(-0.1, 5);
+  });
+
+  it("calls a six-pack become a single a different package, not a smaller product", () => {
+    const sixPack = ounces(96, MARCH_3);
+    const single = ounces(16, DECEMBER_19);
+    expect(verdictAfter(sixPack, single).kind).toBe("different-package");
+    expect(verdictAfter(single, ounces(96, DECEMBER_19 + DAY)).kind).toBe("different-package");
+    expect(shrunkProducts([visited(sixPack, single)])).toEqual([]);
+  });
+
+  it("lists the products that shrank, newest change first, and keeps six sizes at most", () => {
+    const older = visited(ounces(18, MARCH_3), ounces(17, MARCH_3 + DAY));
+    const newer = visited(ounces(18, MARCH_3), ounces(16.3, DECEMBER_19));
+    const same = visited(ounces(18, MARCH_3));
+    expect(shrunkProducts([older, same, newer]).map(({ record }) => record)).toEqual([
+      newer,
+      older,
+    ]);
+    const many = Array.from({ length: 9 }, (_, index) => ounces(30 - index, MARCH_3 + index));
+    expect(visited(...many).sizes).toHaveLength(6);
   });
 
   it("never trusts a stored value that is not a record", () => {
-    expect(recordFrom(undefined)).toBeNull();
-    expect(recordFrom({ title: "x" })).toBeNull();
-    expect(recordFrom({ ...cerealSeenInMarch(), sizes: [{ baseQuantity: -1 }] })).toBeNull();
-    expect(recordFrom(JSON.parse(JSON.stringify(cerealSeenInMarch())))).toEqual(
-      cerealSeenInMarch(),
-    );
+    const record = visited(ounces(18, MARCH_3));
+    for (const wrong of [
+      undefined,
+      null,
+      "x",
+      { title: "x" },
+      { ...record, sizes: [] },
+      { ...record, sizes: [{ baseQuantity: -1 }] },
+      { ...record, sizes: [{ ...ounces(18, MARCH_3), countBeside: "12" }] },
+    ]) {
+      expect(recordFrom(wrong)).toBeNull();
+    }
+    expect(recordFrom(JSON.parse(JSON.stringify(record)))).toEqual(record);
+  });
+
+  it("reads what version 0.1.0 kept", () => {
+    const sighting = {
+      seenAtMilliseconds: MARCH_3,
+      dimension: "weight",
+      baseQuantity: 510.291,
+      shownAs: "18 oz",
+      priceCents: 499,
+    };
+    const kept = recordFrom({ title: "Cereal", address: "x", sizes: [sighting], latest: sighting });
+    expect(kept?.sizes).toEqual([{ ...ounces(18, MARCH_3), baseQuantity: 510.291 }]);
   });
 });

@@ -1,10 +1,12 @@
 /**
- * The toolbar popup: the switch, how many products Same Size remembers, the ones that got smaller,
- * and a way to forget every size. What it says comes from `popup-view.ts`.
+ * The toolbar popup: the switches, how many products Same Size remembers, the ones that got
+ * smaller, and ways to forget one or all, each of which can be undone while the popup is open.
+ * What it says comes from `popup-view.ts`.
  */
-import { PRODUCT_KEY_PREFIX, type ProductRecord, recordFrom } from "./memory.ts";
-import { popupView } from "./popup-view.ts";
-import { isOnFrom, SWITCH_KEY } from "./settings.ts";
+import { PRODUCT_KEY_PREFIX, recordFrom } from "./memory.ts";
+import { popupView, type ShrunkLine, type StoredProduct } from "./popup-view.ts";
+import { SHOPS } from "./product-page.ts";
+import { type Settings, SHOPS_OFF_KEY, SWITCH_KEY, settingsFrom } from "./settings.ts";
 
 /** Thrown when the popup's page lacks an element its script draws into. */
 class PopupElementMissingError extends Error {
@@ -23,73 +25,138 @@ function popupElement<ElementKind extends HTMLElement>(
   return element;
 }
 
-const switchControl = popupElement("switch", HTMLButtonElement);
+const mainSwitch = popupElement("switch", HTMLButtonElement);
+const shopSwitches = SHOPS.map((shop) => ({
+  shop,
+  control: popupElement(`shop-${shop}`, HTMLInputElement),
+}));
 const countLine = popupElement("count", HTMLParagraphElement);
 const shrunkSection = popupElement("shrunk-section", HTMLElement);
 const shrunkList = popupElement("shrunk-list", HTMLUListElement);
+const moreLine = popupElement("more", HTMLParagraphElement);
 const forgetSection = popupElement("forget-section", HTMLElement);
 const forgetButton = popupElement("forget", HTMLButtonElement);
-const forgetConfirmButton = popupElement("forget-confirm", HTMLButtonElement);
-const saidLine = popupElement("said", HTMLParagraphElement);
+const saidLine = popupElement("said", HTMLSpanElement);
+const undoButton = popupElement("undo", HTMLButtonElement);
 
-/** Read the switch and every record from storage. */
-async function readStored(): Promise<{ isOn: boolean; records: ProductRecord[] }> {
+/** What was last forgotten, as storage held it, until the popup closes. */
+let forgotten: Record<string, unknown> = {};
+
+/** Everything the popup shows, read from storage. */
+interface Stored {
+  readonly settings: Settings;
+  readonly products: readonly StoredProduct[];
+}
+
+/** Read the switches and every record from storage. */
+async function readStored(): Promise<Stored> {
   const everything = await chrome.storage.local.get(null);
-  const records = Object.entries(everything)
-    .filter(([key]) => key.startsWith(PRODUCT_KEY_PREFIX))
-    .map(([, value]) => recordFrom(value))
-    .filter((record): record is ProductRecord => record !== null);
-  return { isOn: isOnFrom(everything[SWITCH_KEY]), records };
+  const products = Object.entries(everything).flatMap(([key, value]): StoredProduct[] => {
+    const record = key.startsWith(PRODUCT_KEY_PREFIX) ? recordFrom(value) : null;
+    return record === null ? [] : [{ ...record, key }];
+  });
+  return { settings: settingsFrom(everything), products };
+}
+
+/** Draw one shrunk product: its title, a link to it, how it changed, and a way to forget it. */
+function shrunkItem(line: ShrunkLine): HTMLLIElement {
+  const link = document.createElement("a");
+  link.href = line.address;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.textContent = line.title;
+  const change = document.createElement("span");
+  change.className = "change";
+  change.textContent = line.change;
+  const words = document.createElement("div");
+  words.append(link, change);
+  const forgetOne = document.createElement("button");
+  forgetOne.type = "button";
+  forgetOne.className = "quiet";
+  forgetOne.textContent = "Forget";
+  forgetOne.setAttribute("aria-label", `Forget ${line.title}`);
+  forgetOne.addEventListener("click", () => run(() => forget([line.key], "Forgotten.")));
+  const item = document.createElement("li");
+  item.append(words, forgetOne);
+  return item;
 }
 
 /** Read storage and draw the popup. */
 async function draw(): Promise<void> {
-  const { isOn, records } = await readStored();
-  const view = popupView(isOn, records);
-  switchControl.textContent = view.switchText;
-  switchControl.setAttribute("aria-checked", view.isOn ? "true" : "false");
+  const { settings, products } = await readStored();
+  const view = popupView(settings, products);
+  mainSwitch.textContent = settings.isOn ? "On" : "Off";
+  mainSwitch.setAttribute("aria-checked", String(settings.isOn));
+  for (const { shop, control } of shopSwitches) {
+    control.checked = !settings.shopsOff.includes(shop);
+    control.disabled = !settings.isOn;
+  }
   countLine.textContent = view.countText;
-  shrunkList.replaceChildren(
-    ...view.shrunkLines.map((line) => {
-      const item = document.createElement("li");
-      const link = document.createElement("a");
-      link.href = line.address;
-      link.target = "_blank";
-      link.rel = "noopener";
-      link.textContent = line.title;
-      const change = document.createElement("span");
-      change.className = "change";
-      change.textContent = line.change;
-      item.append(link, change);
-      return item;
-    }),
-  );
+  shrunkList.replaceChildren(...view.shrunkLines.map(shrunkItem));
   shrunkSection.hidden = view.shrunkLines.length === 0;
-  forgetSection.hidden = !view.hasMemory && saidLine.textContent === "";
+  moreLine.textContent = view.moreText;
+  moreLine.hidden = view.moreText === "";
+  const canUndo = Object.keys(forgotten).length > 0;
+  forgetButton.hidden = products.length === 0;
+  undoButton.hidden = !canUndo;
+  forgetSection.hidden = products.length === 0 && !canUndo;
 }
 
-switchControl.addEventListener("click", () => {
-  const turnOn = switchControl.getAttribute("aria-checked") !== "true";
-  void chrome.storage.local.set({ [SWITCH_KEY]: turnOn }).then(draw);
-});
+/** Do something the shopper asked for, and say so when it can't be done. */
+function run(action: () => Promise<void>): void {
+  action().catch((error: unknown) => {
+    console.error("Same Size could not reach its memory:", error);
+    countLine.textContent = "Couldn’t reach what Same Size remembers. Close this and try again.";
+  });
+}
 
-forgetButton.addEventListener("click", () => {
-  forgetConfirmButton.hidden = false;
-  forgetConfirmButton.focus();
-});
+/** Forget some products, keeping them at hand for "Undo". */
+async function forget(keys: string[], said: string): Promise<void> {
+  forgotten = await chrome.storage.local.get(keys);
+  await chrome.storage.local.remove(keys);
+  await draw();
+  saidLine.textContent = said;
+  undoButton.focus();
+}
 
-forgetConfirmButton.addEventListener("click", () => {
-  void (async () => {
-    const everything = await chrome.storage.local.get(null);
-    const productKeys = Object.keys(everything).filter((key) => key.startsWith(PRODUCT_KEY_PREFIX));
-    await chrome.storage.local.remove(productKeys);
-    forgetConfirmButton.hidden = true;
-    saidLine.textContent = "Every size is forgotten.";
+mainSwitch.addEventListener("click", () =>
+  run(async () => {
+    const turnOn = mainSwitch.getAttribute("aria-checked") !== "true";
+    await chrome.storage.local.set({ [SWITCH_KEY]: turnOn });
     await draw();
-  })();
-});
+  }),
+);
 
-draw().catch((error: unknown) => {
-  console.error("Same Size could not read its memory:", error);
-  countLine.textContent = "Couldn't read what Same Size remembers. Try reopening.";
-});
+for (const { control } of shopSwitches) {
+  control.addEventListener("change", () =>
+    run(async () => {
+      const shopsOff = shopSwitches
+        .filter((shopSwitch) => !shopSwitch.control.checked)
+        .map(({ shop }) => shop);
+      await chrome.storage.local.set({ [SHOPS_OFF_KEY]: shopsOff });
+      await draw();
+    }),
+  );
+}
+
+forgetButton.addEventListener("click", () =>
+  run(async () => {
+    const { products } = await readStored();
+    await forget(
+      products.map((product) => product.key),
+      "Every size is forgotten.",
+    );
+  }),
+);
+
+undoButton.addEventListener("click", () =>
+  run(async () => {
+    await chrome.storage.local.set(forgotten);
+    forgotten = {};
+    await draw();
+    saidLine.textContent = "Remembered again.";
+    forgetButton.focus();
+  }),
+);
+
+run(draw);

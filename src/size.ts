@@ -1,10 +1,10 @@
 /**
  * Package sizes read from a product's own words ("Cheerios Cereal, 18 oz", "Pack of 6, 12 fl oz
- * cans", "Bounty Paper Towels, 12 Double Rolls"), turned into one number in a base unit so two
- * visits can be compared: grams for weight, millilitres for volume, items for counts.
+ * cans", "12 Double Rolls"), turned into one number in a base unit so two visits can be compared:
+ * grams for weight, millilitres for volume, items for counts.
  *
- * It fails quiet: a title that names two different sizes of one kind, with no pack to explain
- * them, gives no size, and Same Size then says nothing rather than something wrong.
+ * It fails quiet: words that name two different sizes of one kind, with nothing to explain them,
+ * give no size, and Same Size then says nothing rather than something wrong.
  */
 
 /** What a size measures. */
@@ -15,7 +15,13 @@ export interface PackageSize {
   readonly dimension: SizeDimension;
   /** Grams, millilitres or items. */
   readonly baseQuantity: number;
-  /** The size as the shop wrote it, for the notice: "18 oz", "6 x 12 fl oz". */
+  /**
+   * A count written beside the size, or null. "1 oz, 18 Count" is eighteen bags of 1 oz, but
+   * "12 oz, 12 Count" is twelve treats in 12 oz: the words don't say which, so the count is kept
+   * apart, and no unit price is worked out.
+   */
+  readonly countBeside: number | null;
+  /** The size as the shop wrote it, for the notice: "18 oz", "6 x 12 fl oz", "1 oz, 18 Count". */
   readonly shownAs: string;
 }
 
@@ -26,58 +32,118 @@ interface UnitWord {
   readonly baseUnitsEach: number;
 }
 
+/** Grams in an ounce, and millilitres in a US fluid ounce: the shops are US shops. */
+const GRAMS_PER_OUNCE = 28.3495;
+const MILLILITRES_PER_FLUID_OUNCE = 29.5735;
+
 /**
- * The units, longest spelling first so "fl oz" is read before "oz". Fluid ounces are US fluid
- * ounces, since the shops are US shops.
+ * The units, longest spelling first so "fl oz" is read before "oz". Milligrams are left out: on a
+ * package they are a strength ("200 mg, 300 tablets"), never its size. So are cups and pieces,
+ * which describe a coffee maker or a dinner set far more often than a package.
  */
 const UNIT_WORDS: readonly UnitWord[] = [
-  { pattern: "fl\\.? ?oz\\.?|fluid ounces?", dimension: "volume", baseUnitsEach: 29.5735 },
-  { pattern: "oz\\.?|ounces?", dimension: "weight", baseUnitsEach: 28.3495 },
+  {
+    pattern: "fl\\.? ?oz\\.?|fluid ounces?",
+    dimension: "volume",
+    baseUnitsEach: MILLILITRES_PER_FLUID_OUNCE,
+  },
+  { pattern: "oz\\.?|ounces?", dimension: "weight", baseUnitsEach: GRAMS_PER_OUNCE },
   { pattern: "lbs?\\.?|pounds?", dimension: "weight", baseUnitsEach: 453.592 },
   { pattern: "kg|kilograms?", dimension: "weight", baseUnitsEach: 1000 },
-  { pattern: "mg|milligrams?", dimension: "weight", baseUnitsEach: 0.001 },
   { pattern: "g|grams?|gr", dimension: "weight", baseUnitsEach: 1 },
   { pattern: "ml|millilit(?:er|re)s?", dimension: "volume", baseUnitsEach: 1 },
   { pattern: "l|lit(?:er|re)s?|ltr", dimension: "volume", baseUnitsEach: 1000 },
   { pattern: "gal(?:lon)?s?", dimension: "volume", baseUnitsEach: 3785.41 },
-  { pattern: "qt|quarts?", dimension: "volume", baseUnitsEach: 946.353 },
+  { pattern: "qts?|quarts?", dimension: "volume", baseUnitsEach: 946.353 },
   { pattern: "pt|pints?", dimension: "volume", baseUnitsEach: 473.176 },
   {
     pattern:
-      "ct|count|pcs|pieces?|sheets?|rolls?|double rolls?|mega rolls?|pods?|tablets?|capsules?|bags?|wipes?|diapers?|bars?|sticks?|k-cups?|cups?",
+      "ct|count|sheets?|(?:[a-z]+ ){0,2}rolls?|pods?|pacs|tablets?|capsules?|caplets?|softgels?|gummies|bags?|wipes?|diapers?|bars?|sticks?|treats?|k-cups?",
     dimension: "count",
     baseUnitsEach: 1,
   },
 ];
 
-/** A number as shops write one: "18", "1.5", "12,5" is not used by US shops. */
-const NUMBER = "(\\d+(?:\\.\\d+)?|\\.\\d+)";
+/** The unit words alone, each matched whole, to find which one a written unit is. */
+const WHOLE_UNIT_WORDS = UNIT_WORDS.map((unitWord) => ({
+  unitWord,
+  whole: new RegExp(`^(?:${unitWord.pattern})$`, "i"),
+}));
+
+/** A number as shops write one, not running on from another number or a word: "18", "1.5", ".5". */
+const NUMBER = "(?<![\\d.a-z$])(\\d+(?:\\.\\d+)?|\\.\\d+)";
+
+/** Every unit, as one alternative. */
+const ANY_UNIT = UNIT_WORDS.map((unitWord) => unitWord.pattern).join("|");
 
 /** "18 oz", "1.5-lb", "12 fl. oz": a number and a unit, the unit not running into a word. */
-const MEASURE_PATTERN = new RegExp(
-  `${NUMBER}\\s?-?\\s?(${UNIT_WORDS.map((unitWord) => unitWord.pattern).join("|")})(?![a-z])`,
-  "gi",
-);
+const MEASURE_PATTERN = new RegExp(`${NUMBER}\\s?-?\\s?(${ANY_UNIT})(?![a-z])`, "gi");
 
-/** "Pack of 6", "6-Pack", "6 Pack", "Case of 24", "12 x 12 fl oz", "6/12 oz". */
-const PACK_PATTERNS: readonly RegExp[] = [
-  /\b(?:pack|case|box|set|bundle) of (\d+)\b/i,
-  /\b(\d+)[ -]?(?:pack|pk|ct pack|count pack)\b/i,
-  /\b(\d+)\s?(?:x|×|\/)\s?(?=\d)/i,
+/**
+ * Words that hold a number and a unit but aren't the package's size, taken out before reading:
+ * the weight a diaper fits ("22-37 lbs", "27+ lbs", "up to 50 lb"), what a serving holds ("20g
+ * protein"), what a roll is said to be worth ("= 24 Regular Rolls"), and mobile networks ("5G").
+ */
+const NOT_THE_SIZE: readonly RegExp[] = [
+  new RegExp(
+    `(?<![\\d.a-z])\\d+(?:\\.\\d+)?(?:-|–| to )\\d+(?:\\.\\d+)?\\s?(?:${ANY_UNIT})(?![a-z])`,
+    "gi",
+  ),
+  /(?<!size )(?<![\d.a-z])\d+(?:\.\d+)?\s?(?:lbs?\.?|pounds?|kg)?\s?(?:-|–|to)\s?\d+(?:\.\d+)?\s?(?:lbs?\.?|pounds?|kg)(?![a-z])/gi,
+  /\d+(?:\.\d+)?\s?(?:\+|and up)\s?(?:lbs?\.?|pounds?|kg)(?![a-z])/gi,
+  /\d+(?:\.\d+)?\s?(?:lbs?\.?|pounds?|kg)\s?(?:\+|and up|and over|capacity)/gi,
+  /\b(?:up to|over|under|for|holds|supports)\s\d+(?:\.\d+)?\s?(?:lbs?\.?|pounds?|kg)(?![a-z])/gi,
+  /\d+(?:\.\d+)?\s?(?:g|grams?)\s(?:of\s)?(?:plant\s|whey\s|net\s|total\s|added\s)?(?:protein|fib(?:er|re)|sugars?|carbs?|collagen|whole grains?|fat)\b/gi,
+  /=\s?\d+\s(?:[a-z]+\s){0,2}rolls?\b/gi,
+  /(?<![\d.])[2-6]G\b/g,
 ];
 
-/** Find the unit word a unit as written belongs to. */
-function unitWordOf(writtenUnit: string): UnitWord | undefined {
-  return UNIT_WORDS.find((unitWord) =>
-    new RegExp(`^(?:${unitWord.pattern})$`, "i").test(writtenUnit),
-  );
+/** Bags sold by the bag: the gallons they hold are not what is in the package. */
+const BAGS_BY_VOLUME =
+  /\b(?:trash|garbage|kitchen|storage|freezer|lawn|leaf|contractor|drawstring|waste)\b.*\bbags?\b/i;
+
+/** "Pack of 6", "Case of 24", "6-Pack", "12pk", "24 Bottles", "12 x 12 fl oz". */
+const PACK_PATTERNS: readonly RegExp[] = [
+  new RegExp(
+    `\\b(?:pack|case|box|set|bundle) of (\\d+)(?![\\d.]|\\s?-?\\s?(?:${ANY_UNIT})(?![a-z]))`,
+    "i",
+  ),
+  /(?<![\d.])(\d+)[ -]?(?:pack|pk|packs)\b/i,
+  /(?<![\d.])(\d+) (?:cans|bottles)\b/i,
+  new RegExp(`(?<![\\d.])(\\d+)\\s?[x×]\\s?(?=[\\d.]+\\s?-?\\s?(?:${ANY_UNIT})(?![a-z]))`, "i"),
+];
+
+/** The most a title can say, in letters: a shop's title is shorter, and a hostile page's is cut. */
+const LONGEST_WORDS = 600;
+
+/** Two quantities within this share of each other are one, written two ways ("18 oz (510 g)"). */
+const SAME_QUANTITY_TOLERANCE = 0.02;
+
+/** Say whether two quantities are one, rounded. */
+function isSameQuantity(first: number, second: number): boolean {
+  return Math.abs(first - second) <= first * SAME_QUANTITY_TOLERANCE;
+}
+
+/** Put a title's numbers in one form: "1,000" is 1000, "1/2 gal" and "half gallon" are 0.5 gal. */
+function plainWords(productWords: string): string {
+  return productWords
+    .slice(0, LONGEST_WORDS)
+    .replace(/[\s\u200b]+/g, " ")
+    .replace(/(\d),(?=\d{3}(?!\d))/g, "$1")
+    .replace(
+      /(?<![\d/.])(?:(\d+)[ -])?([1-7])\/([2-8])(?=\s?-?\s?(?:gal|lb|pound|pint|quart|oz|ounce))/gi,
+      (written, whole, top, bottom) =>
+        Number(top) < Number(bottom)
+          ? String(Number(whole ?? 0) + Number(top) / Number(bottom))
+          : written,
+    )
+    .replace(/\bhalf[ -](?=gal)/gi, "0.5 ");
 }
 
 /** Read how many packages a pack holds, or 1 when the words name no pack. */
 function packCountOf(words: string): number {
   for (const packPattern of PACK_PATTERNS) {
-    const packMatch = packPattern.exec(words);
-    const packCount = packMatch?.[1] === undefined ? Number.NaN : Number(packMatch[1]);
+    const packCount = Number(packPattern.exec(words)?.[1]);
     if (Number.isInteger(packCount) && packCount > 1 && packCount <= 500) {
       return packCount;
     }
@@ -87,81 +153,181 @@ function packCountOf(words: string): number {
 
 /** One measure found in the words. */
 interface FoundMeasure {
-  readonly unitWord: UnitWord;
+  readonly dimension: SizeDimension;
   readonly baseQuantity: number;
   readonly written: string;
+}
+
+/** Find every measure in the words, a pound-and-ounces pair ("1 lb 4 oz") as one. */
+function measuresIn(words: string): FoundMeasure[] {
+  const found: FoundMeasure[] = [];
+  let previousEnd = -1;
+  let previousUnit = "";
+  for (const measureMatch of words.matchAll(MEASURE_PATTERN)) {
+    const quantity = Number(measureMatch[1]);
+    const unit = measureMatch[2] ?? "";
+    const unitWord = WHOLE_UNIT_WORDS.find(({ whole }) => whole.test(unit))?.unitWord;
+    if (unitWord === undefined || !Number.isFinite(quantity) || quantity <= 0) {
+      continue;
+    }
+    const measure: FoundMeasure = {
+      dimension: unitWord.dimension,
+      baseQuantity: quantity * unitWord.baseUnitsEach,
+      written: measureMatch[0].trim(),
+    };
+    const between = previousEnd < 0 ? "" : words.slice(previousEnd, measureMatch.index);
+    const pounds = found.at(-1);
+    if (
+      pounds !== undefined &&
+      /^(?:lb|pound)/i.test(previousUnit) &&
+      /^(?:oz|ounce)/i.test(unit) &&
+      quantity < 16 &&
+      /^,? ?$/.test(between)
+    ) {
+      found[found.length - 1] = {
+        dimension: "weight",
+        baseQuantity: pounds.baseQuantity + measure.baseQuantity,
+        written: `${pounds.written} ${measure.written}`,
+      };
+    } else {
+      found.push(measure);
+    }
+    previousEnd = measureMatch.index + measureMatch[0].length;
+    previousUnit = unit;
+  }
+  return found;
+}
+
+/** Say whether a count is of rolls, whose sheets are counted apart. */
+function isRolls(measure: FoundMeasure): boolean {
+  return /rolls?$/i.test(measure.written);
+}
+
+/**
+ * Read a count: "81 Count", "12 Mega Rolls", or rolls with their sheets, which is where paper
+ * shrinks ("12 Rolls, 1000 Sheets per Roll" is 12,000 sheets).
+ */
+function countSizeOf(counts: readonly FoundMeasure[], words: string): PackageSize | null {
+  const rolls = counts.find(isRolls);
+  const sheets = counts.find((measure) => /sheets?$/i.test(measure.written));
+  if (rolls !== undefined && sheets !== undefined) {
+    const isPerRoll = /sheets? ?(?:per|\/|a|each) ?(?:roll)?/i.test(words);
+    return {
+      dimension: "count",
+      baseQuantity: isPerRoll ? rolls.baseQuantity * sheets.baseQuantity : rolls.baseQuantity,
+      countBeside: isPerRoll ? null : sheets.baseQuantity,
+      shownAs: isPerRoll
+        ? `${rolls.written} of ${sheets.written}`
+        : `${rolls.written}, ${sheets.written}`,
+    };
+  }
+  const packCount = packCountOf(words);
+  const first = counts[0];
+  if (first === undefined) {
+    // "24 Pack Cans", with no size of a can.
+    return packCount > 1
+      ? {
+          dimension: "count",
+          baseQuantity: packCount,
+          countBeside: null,
+          shownAs: `${packCount} Pack`,
+        }
+      : null;
+  }
+  if (counts.some((measure) => !isSameQuantity(first.baseQuantity, measure.baseQuantity))) {
+    return null;
+  }
+  // "12 Count Pack" and "12 Bars, Pack of 12" name one number twice.
+  const packs = packCount === first.baseQuantity ? 1 : packCount;
+  return {
+    dimension: "count",
+    baseQuantity: first.baseQuantity * packs,
+    countBeside: null,
+    shownAs: packs > 1 ? `${packs} x ${first.written}` : first.written,
+  };
 }
 
 /**
  * Read the package size from a product's words.
  *
- * Weight and volume win over a count ("18 oz, 2 count" is 18 oz a box, sold two together), and a
- * pack multiplies the size of one package. When the words hold two different sizes of the same
- * kind and no pack, the size is unknown.
+ * Weight and volume win over a count, and a pack multiplies the size of one package. When the
+ * words hold two different sizes of the same kind and nothing explains them, the size is unknown.
  *
- * @param productWords - The product's title, with its chosen size if the page names one.
+ * @param productWords - The product's title, or the size chosen on its page.
  * @returns The size, or null when it cannot be read with confidence.
  */
 export function packageSizeOf(productWords: string): PackageSize | null {
-  const words = productWords.replace(/\s+/g, " ");
-  const foundMeasures: FoundMeasure[] = [];
-  for (const measureMatch of words.matchAll(MEASURE_PATTERN)) {
-    const quantity = Number(measureMatch[1]);
-    const unitWord = unitWordOf(measureMatch[2] ?? "");
-    if (unitWord !== undefined && Number.isFinite(quantity) && quantity > 0) {
-      foundMeasures.push({
-        unitWord,
-        baseQuantity: quantity * unitWord.baseUnitsEach,
-        written: measureMatch[0].trim(),
-      });
-    }
+  const words = NOT_THE_SIZE.reduce(
+    (kept, notTheSize) => kept.replace(notTheSize, " "),
+    plainWords(productWords),
+  );
+  const found = measuresIn(words);
+  const counts = found.filter((measure) => measure.dimension === "count");
+  const measured = found.filter((measure) => measure.dimension !== "count");
+  const isBags = counts.length > 0 && BAGS_BY_VOLUME.test(words);
+  const first = isBags ? undefined : measured[0];
+  if (first === undefined) {
+    return countSizeOf(counts, words);
   }
-  const measuredOnes = foundMeasures.filter((found) => found.unitWord.dimension !== "count");
-  const chosenKind = measuredOnes.length > 0 ? measuredOnes : foundMeasures;
-  const firstFound = chosenKind[0];
-  if (firstFound === undefined) {
+  const packCount = packCountOf(words);
+  const others = measured.filter(
+    (measure) =>
+      measure.dimension === first.dimension &&
+      !isSameQuantity(first.baseQuantity, measure.baseQuantity),
+  );
+  // "6 Pack, 12 oz (72 oz total)" names the whole and the part; any other pair is not explained.
+  const smallest = Math.min(first.baseQuantity, ...others.map((other) => other.baseQuantity));
+  const isWholeAndPart =
+    packCount > 1 &&
+    [first, ...others].every(
+      ({ baseQuantity }) =>
+        isSameQuantity(smallest, baseQuantity) ||
+        isSameQuantity(smallest * packCount, baseQuantity),
+    );
+  if (others.length > 0 && !isWholeAndPart) {
     return null;
   }
-  const sameKind = chosenKind.filter(
-    (found) => found.unitWord.dimension === firstFound.unitWord.dimension,
-  );
-  const hasDifferentSizes = sameKind.some(
-    (found) =>
-      Math.abs(found.baseQuantity - firstFound.baseQuantity) > firstFound.baseQuantity * 0.02,
-  );
-  const packCount = firstFound.unitWord.dimension === "count" ? 1 : packCountOf(words);
-  if (hasDifferentSizes && packCount === 1) {
-    return null;
-  }
-  const size: PackageSize = {
-    dimension: firstFound.unitWord.dimension,
-    baseQuantity: firstFound.baseQuantity * packCount,
-    shownAs: packCount > 1 ? `${packCount} x ${firstFound.written}` : firstFound.written,
+  const part = measured.find((measure) => measure.baseQuantity === smallest) ?? first;
+  const besides = counts.filter((count) => count.baseQuantity !== packCount);
+  const beside = besides[0];
+  const isOneCount = besides.every((count) => count.baseQuantity === beside?.baseQuantity);
+  const packedAs = packCount > 1 ? `${packCount} x ${part.written}` : part.written;
+  const hasBeside = beside !== undefined && isOneCount && beside.baseQuantity > 1;
+  return {
+    dimension: part.dimension,
+    baseQuantity: part.baseQuantity * packCount,
+    countBeside: hasBeside ? beside.baseQuantity : null,
+    shownAs: hasBeside ? `${packedAs}, ${beside.written}` : packedAs,
   };
-  return size;
 }
 
-/** How a unit price is shown: per ounce or fluid ounce, as US shelves do, or per item. */
+/** How a unit price is shown, as US shelves do. */
 export interface UnitPrice {
   readonly centsPerUnit: number;
-  readonly unitName: "oz" | "fl oz" | "item";
+  readonly unitName: "oz" | "fl oz" | "item" | "100 sheets";
 }
 
 /**
- * Work out the price per ounce, fluid ounce or item.
+ * Work out the price per ounce, fluid ounce, item or hundred sheets.
  *
  * @param priceCents - The price paid, in cents.
  * @param size - The package size.
- * @returns The unit price, in cents.
+ * @returns The unit price, or null when the size leaves a count unexplained.
  */
-export function unitPriceOf(priceCents: number, size: PackageSize): UnitPrice {
-  const unitsInPackage =
-    size.dimension === "weight"
-      ? size.baseQuantity / 28.3495
-      : size.dimension === "volume"
-        ? size.baseQuantity / 29.5735
-        : size.baseQuantity;
-  const unitName =
-    size.dimension === "weight" ? "oz" : size.dimension === "volume" ? "fl oz" : "item";
-  return { centsPerUnit: priceCents / unitsInPackage, unitName };
+export function unitPriceOf(priceCents: number, size: PackageSize): UnitPrice | null {
+  if (size.countBeside !== null) {
+    return null;
+  }
+  if (size.dimension === "weight") {
+    return { centsPerUnit: (priceCents * GRAMS_PER_OUNCE) / size.baseQuantity, unitName: "oz" };
+  }
+  if (size.dimension === "volume") {
+    return {
+      centsPerUnit: (priceCents * MILLILITRES_PER_FLUID_OUNCE) / size.baseQuantity,
+      unitName: "fl oz",
+    };
+  }
+  return /sheets?$/i.test(size.shownAs)
+    ? { centsPerUnit: (priceCents * 100) / size.baseQuantity, unitName: "100 sheets" }
+    : { centsPerUnit: priceCents / size.baseQuantity, unitName: "item" };
 }

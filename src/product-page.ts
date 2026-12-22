@@ -1,7 +1,6 @@
 /**
- * Reading a product page: which product it is, its title and chosen size, and its price paid. It
- * reads the shop's own markup first and the page's structured product data (JSON-LD, which Walmart
- * and Target publish for search engines) second. A page it cannot read gives null, and Same Size
+ * Reading a product page: which product it is, its title and chosen size, its price paid and the
+ * department it is in, from the shop's own markup. A page it cannot read gives null, and Same Size
  * says nothing there.
  */
 import { type PackageSize, packageSizeOf } from "./size.ts";
@@ -12,86 +11,97 @@ export type Shop = "amazon" | "walmart" | "target";
 /** Every shop, in the order the popup and the store listing name them. */
 export const SHOPS: readonly Shop[] = ["amazon", "walmart", "target"];
 
+/** Where a size was read from. Two visits are compared only when both read the same place. */
+export type SizeSource = "size-choice" | "title";
+
 /** What Same Size reads from one product page. */
 export interface ProductReading {
   readonly shop: Shop;
   readonly productId: string;
   readonly title: string;
-  /** The chosen size or the page's size line, "" when the page has none: read before the title. */
-  readonly sizeLine: string;
+  readonly size: PackageSize | null;
+  readonly sizeSource: SizeSource;
   readonly priceCents: number | null;
-  /** The page's address without its query or fragment, to link back from the popup. */
+  /** The product's own address, with nothing of how the shopper came to it. */
   readonly address: string;
 }
 
 /** How each shop names its product in the address. */
 const PRODUCT_ID_PATTERNS: Readonly<Record<Shop, RegExp>> = {
-  amazon: /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:[/?]|$)/,
-  walmart: /\/ip\/(?:[^/]+\/)?(\d{5,})(?:[/?]|$)/,
-  target: /\/A-(\d{5,})(?:[/?#]|$)/,
+  amazon: /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/,
+  walmart: /\/ip\/(?:[^/]+\/)?(\d{5,})(?:\/|$)/,
+  target: /\/A-(\d{5,})(?:\/|$)/,
 };
 
-/** Where each shop writes its title, its chosen size and its price paid. */
+/** Each shop's address for a product. */
+const PRODUCT_ADDRESSES: Readonly<Record<Shop, string>> = {
+  amazon: "https://www.amazon.com/dp/",
+  walmart: "https://www.walmart.com/ip/",
+  target: "https://www.target.com/p/-/A-",
+};
+
+/** Where each shop writes its title and its price paid, the likeliest place first. */
 const SHOP_SELECTORS: Readonly<
-  Record<Shop, { readonly title: string; readonly size: string; readonly price: string }>
+  Record<Shop, { readonly title: string; readonly prices: readonly string[] }>
 > = {
   amazon: {
     title: "#productTitle",
-    size: [
-      "#variation_size_name .selection",
-      "#inline-twister-expanded-dimension-text-size_name",
-      "#inline-twister-expanded-dimension-text-item_package_quantity",
-      "#productOverview_feature_div tr.po-net_content_volume td:last-child",
-      "#productOverview_feature_div tr.po-item_weight td:last-child",
-      "#productOverview_feature_div tr.po-unit_count td:last-child",
-    ].join(", "),
-    price: [
-      "#corePriceDisplay_desktop_feature_div .priceToPay .a-offscreen",
-      "#corePrice_feature_div .a-price .a-offscreen",
-      ".priceToPay .a-offscreen",
-    ].join(", "),
+    prices: [
+      "#corePriceDisplay_desktop_feature_div .priceToPay",
+      "#corePrice_feature_div .a-price",
+      ".priceToPay",
+    ],
   },
-  walmart: {
-    title: "h1#main-title, h1[itemprop='name']",
-    size: "[data-testid='variant-group-selected-value'], [data-testid='size-attribute'] span",
-    price: "[itemprop='price']",
-  },
-  target: {
-    title: "h1[data-test='product-title']",
-    size: "[data-test='@web/VariationComponent'] [aria-checked='true'], [data-test='item-details-specifications'] div:has(> b)",
-    price: "[data-test='product-price']",
-  },
+  walmart: { title: "h1#main-title, h1[itemprop='name']", prices: ["[itemprop='price']"] },
+  target: { title: "h1[data-test='product-title']", prices: ["[data-test='product-price']"] },
 };
+
+/**
+ * Where Amazon writes the chosen size, the likeliest place first. A title there can keep a size
+ * the listing has since changed; Walmart and Target write each size's own title.
+ */
+const AMAZON_SIZE_CHOICES: readonly string[] = [
+  "#variation_size_name .selection",
+  "#inline-twister-expanded-dimension-text-size_name",
+  "#productOverview_feature_div tr.po-net_content_volume td:last-child",
+  "#productOverview_feature_div tr.po-unit_count td:last-child",
+];
+
+/** Amazon's own mark of the size on show, when the address names the whole family of sizes. */
+const AMAZON_SHOWN_PRODUCT = "input#ASIN";
+
+/** Target's chosen option, whose address names the size on show. */
+const TARGET_CHOSEN_OPTION = "[data-test*='ariation'] [aria-label$=', selected'][href]";
+
+/** The trail of departments above a product, on any of the shops. */
+const DEPARTMENT_TRAIL = "#wayfinding-breadcrumbs_feature_div, nav[aria-label*='readcrumb' i]";
+
+/** Departments whose packages get used up: elsewhere "20 oz" is a tumbler, not what is in it. */
+const PACKAGED_GOODS =
+  /\b(?:food|grocer(?:y|ies)|beverages?|household|health|beauty|personal care|baby|pets?)\b/i;
 
 /** Return the shop of a host, or null for a host Same Size does not read. */
 export function shopOfHost(host: string): Shop | null {
-  const bareHost = host.replace(/^www\./, "");
-  if (bareHost === "amazon.com") {
-    return "amazon";
-  }
-  if (bareHost === "walmart.com") {
-    return "walmart";
-  }
-  if (bareHost === "target.com") {
-    return "target";
-  }
-  return null;
+  return SHOPS.find((shop) => host === `www.${shop}.com`) ?? null;
 }
 
 /**
  * Read a price paid as cents from a shop's words: "$4.98", "Now $134.00", "current price $5".
  *
  * @param priceWords - The words around the price.
- * @returns Cents, or null when no dollar amount is there.
+ * @returns Cents, or null when they hold no dollar amount, or a range of them.
  */
 export function priceCentsOf(priceWords: string): number | null {
-  const priceMatch = /\$\s?(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d{1,2}))?/.exec(priceWords);
+  if (/\$[\d.,]+\s?(?:-|–|to)\s?\$/.test(priceWords)) {
+    return null;
+  }
+  const priceMatch = /\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?/.exec(priceWords);
   if (priceMatch?.[1] === undefined) {
     return null;
   }
   const dollars = Number(priceMatch[1].replaceAll(",", ""));
   const cents = Number((priceMatch[2] ?? "0").padEnd(2, "0"));
-  return dollars * 100 + cents;
+  return dollars * 100 + cents || null;
 }
 
 /** Fold an element's words: spaces folded, ends trimmed; "" when it is missing. */
@@ -99,63 +109,46 @@ function wordsOf(element: Element | null): string {
   return (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
-/** A product in the page's structured data, the fields Same Size reads. */
-interface StructuredProduct {
-  readonly name: string | null;
-  readonly size: string | null;
-  readonly priceCents: number | null;
+/**
+ * Read which product an address names, with the size Target adds to a family's address.
+ *
+ * @param pageAddress - A page's address.
+ * @returns The shop's id for it, or null when the address is not a product's.
+ */
+export function addressedProductId(pageAddress: string): string | null {
+  const address = new URL(pageAddress);
+  const shop = shopOfHost(address.hostname);
+  const pathId = shop === null ? null : PRODUCT_ID_PATTERNS[shop].exec(address.pathname)?.[1];
+  if (shop !== "target" || !pathId) {
+    return pathId ?? null;
+  }
+  return /^\d{5,}$/.exec(address.searchParams.get("preselect") ?? "")?.[0] ?? pathId;
 }
 
-/** Find the first Product in a JSON-LD value, which may be a list or a graph. */
-function findProduct(value: unknown): Record<string, unknown> | null {
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = findProduct(item);
-      if (found !== null) {
-        return found;
-      }
-    }
+/** The product on show: the size chosen, where the address names a family of sizes. */
+function shownProductId(page: Document, shop: Shop, pageAddress: string): string | null {
+  const addressId = addressedProductId(pageAddress);
+  if (addressId === null) {
     return null;
   }
-  if (typeof value !== "object" || value === null) {
-    return null;
+  if (shop === "amazon") {
+    const shownId = page.querySelector(AMAZON_SHOWN_PRODUCT)?.getAttribute("value") ?? "";
+    return /^[A-Z0-9]{10}$/.test(shownId) ? shownId : addressId;
   }
-  const node = value as Record<string, unknown>;
-  const nodeType = node["@type"];
-  const isProduct =
-    nodeType === "Product" || (Array.isArray(nodeType) && nodeType.includes("Product"));
-  return isProduct ? node : findProduct(node["@graph"]);
+  if (shop === "target") {
+    const chosenAddress = page.querySelector(TARGET_CHOSEN_OPTION)?.getAttribute("href") ?? "";
+    return PRODUCT_ID_PATTERNS.target.exec(chosenAddress)?.[1] ?? addressId;
+  }
+  return addressId;
 }
 
-/** Read the page's structured product data, if it has any. */
-function structuredProductOf(page: Document): StructuredProduct | null {
-  for (const script of page.querySelectorAll("script[type='application/ld+json']")) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(script.textContent ?? "");
-    } catch {
-      continue;
-    }
-    const product = findProduct(parsed);
-    if (product === null) {
-      continue;
-    }
-    const offers = Array.isArray(product.offers) ? product.offers[0] : product.offers;
-    const offerPrice =
-      typeof offers === "object" && offers !== null
-        ? (offers as Record<string, unknown>).price
-        : undefined;
-    const priceNumber = typeof offerPrice === "string" ? Number(offerPrice) : offerPrice;
-    return {
-      name: typeof product.name === "string" ? product.name : null,
-      size: typeof product.size === "string" ? product.size : null,
-      priceCents:
-        typeof priceNumber === "number" && Number.isFinite(priceNumber)
-          ? Math.round(priceNumber * 100)
-          : null,
-    };
-  }
-  return null;
+/** Say whether the product is in a department of packaged goods, or in none the page names. */
+function isPackagedGoods(page: Document): boolean {
+  const departments = [...(page.querySelector(DEPARTMENT_TRAIL)?.querySelectorAll("a") ?? [])]
+    .slice(0, 3)
+    .map(wordsOf)
+    .filter((department) => department !== "");
+  return departments.length === 0 || departments.some((name) => PACKAGED_GOODS.test(name));
 }
 
 /**
@@ -163,51 +156,46 @@ function structuredProductOf(page: Document): StructuredProduct | null {
  *
  * @param page - The page.
  * @param pageAddress - Its address.
- * @returns What it says of its product, or null when it is not a product page Same Size can read.
+ * @returns What it says of its product, or null when it is not a page of packaged goods.
  */
 export function readProductPage(page: Document, pageAddress: string): ProductReading | null {
-  const address = new URL(pageAddress);
-  const shop = shopOfHost(address.hostname);
+  const shop = shopOfHost(new URL(pageAddress).hostname);
   if (shop === null) {
     return null;
   }
-  const productId = PRODUCT_ID_PATTERNS[shop].exec(address.pathname)?.[1];
-  if (productId === undefined) {
+  const productId = shownProductId(page, shop, pageAddress);
+  const title = wordsOf(noticeAnchorOf(page, shop));
+  if (productId === null || title === "" || !isPackagedGoods(page)) {
     return null;
   }
-  const selectors = SHOP_SELECTORS[shop];
-  const structured = structuredProductOf(page);
-  const title = wordsOf(page.querySelector(selectors.title)) || structured?.name || "";
-  if (title === "") {
-    return null;
-  }
-  const sizeLine = wordsOf(page.querySelector(selectors.size)) || structured?.size || "";
-  const priceElement = page.querySelector(selectors.price);
-  const priceFromContent = priceElement?.getAttribute("content");
-  const priceCents =
-    (priceFromContent ? priceCentsOf(`$${priceFromContent}`) : null) ??
-    priceCentsOf(wordsOf(priceElement)) ??
-    structured?.priceCents ??
-    null;
+  const sizeChoices = shop === "amazon" ? AMAZON_SIZE_CHOICES : [];
+  const chosenSize = firstRead(page, sizeChoices, packageSizeOf);
   return {
     shop,
     productId,
     title,
-    sizeLine,
-    priceCents,
-    address: `${address.origin}${address.pathname}`,
+    size: chosenSize ?? packageSizeOf(title),
+    sizeSource: chosenSize === null ? "title" : "size-choice",
+    priceCents: firstRead(page, SHOP_SELECTORS[shop].prices, priceCentsOf),
+    address: `${PRODUCT_ADDRESSES[shop]}${productId}`,
   };
 }
 
-/**
- * Read the package size of a product: from its size line first, since a title can keep a size the
- * shop has since changed, and from its title when the line names none.
- *
- * @param reading - What was read from the page.
- * @returns The size, or null.
- */
-export function packageSizeOfReading(reading: ProductReading): PackageSize | null {
-  return packageSizeOf(reading.sizeLine) ?? packageSizeOf(reading.title);
+/** Read the first of some places whose words say something. */
+function firstRead<Value>(
+  page: Document,
+  selectors: readonly string[],
+  read: (words: string) => Value | null,
+): Value | null {
+  for (const selector of selectors) {
+    for (const element of page.querySelectorAll(selector)) {
+      const value = read(wordsOf(element));
+      if (value !== null) {
+        return value;
+      }
+    }
+  }
+  return null;
 }
 
 /**

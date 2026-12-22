@@ -70,11 +70,39 @@ const AMAZON_SIZE_CHOICES: readonly string[] = [
 /** Amazon's own mark of the size on show, when the address names the whole family of sizes. */
 const AMAZON_SHOWN_PRODUCT = "input#ASIN";
 
+/** Amazon's buttons for its sizes; each names its product, and the chosen one is marked. */
+const AMAZON_SIZE_BUTTONS = "#inline-twister-row-size_name li[data-asin]";
+const AMAZON_CHOSEN_BUTTON = ".a-button-selected";
+
 /** Target's chosen option, whose address names the size on show. */
 const TARGET_CHOSEN_OPTION = "[data-test*='ariation'] [aria-label$=', selected'][href]";
 
-/** The trail of departments above a product, on any of the shops. */
-const DEPARTMENT_TRAIL = "#wayfinding-breadcrumbs_feature_div, nav[aria-label*='readcrumb' i]";
+/** The trail of departments above a product. */
+const DEPARTMENT_TRAILS: Readonly<Record<Shop, string>> = {
+  amazon: "#wayfinding-breadcrumbs_feature_div",
+  walmart: "nav[aria-label*='readcrumb' i]",
+  target: "nav[aria-label*='readcrumb' i]",
+};
+
+/** The sizes already read, by their words: a page is read again and again while it settles. */
+const sizesRead = new Map<string, PackageSize | null>();
+
+/** How many of them are kept; a visit has a handful. */
+const SIZES_READ_KEPT = 50;
+
+/** Read a size once for the same words. */
+function sizeOnce(words: string): PackageSize | null {
+  const known = sizesRead.get(words);
+  if (known !== undefined) {
+    return known;
+  }
+  const size = packageSizeOf(words);
+  if (sizesRead.size >= SIZES_READ_KEPT) {
+    sizesRead.clear();
+  }
+  sizesRead.set(words, size);
+  return size;
+}
 
 /** Departments whose packages get used up: elsewhere "20 oz" is a tumbler, not what is in it. */
 const PACKAGED_GOODS =
@@ -125,6 +153,34 @@ export function addressedProductId(pageAddress: string): string | null {
   return /^\d{5,}$/.exec(address.searchParams.get("preselect") ?? "")?.[0] ?? pathId;
 }
 
+/** The product Amazon says is on show, or null when it does not say. */
+function amazonShownId(page: Document): string | null {
+  const shownId = page.querySelector(AMAZON_SHOWN_PRODUCT)?.getAttribute("value") ?? "";
+  return /^[A-Z0-9]{10}$/.test(shownId) ? shownId : null;
+}
+
+/**
+ * Say whether the page itself says it shows the product its address names. Amazon does, and was
+ * seen to change its page first and its address after.
+ */
+export function isShowingAddressed(page: Document, pageAddress: string): boolean {
+  return (
+    shopOfHost(new URL(pageAddress).hostname) === "amazon" &&
+    amazonShownId(page) === addressedProductId(pageAddress)
+  );
+}
+
+/**
+ * Say whether Amazon is between two sizes. For a second after a size is clicked, the page has the
+ * new size's words beside the old product: read then, a smaller size would look like a shrunk one.
+ */
+function isBetweenSizes(page: Document, productId: string): boolean {
+  const button = [...page.querySelectorAll(AMAZON_SIZE_BUTTONS)].find(
+    (sizeButton) => sizeButton.getAttribute("data-asin") === productId,
+  );
+  return button !== undefined && button.querySelector(AMAZON_CHOSEN_BUTTON) === null;
+}
+
 /** The product on show: the size chosen, where the address names a family of sizes. */
 function shownProductId(page: Document, shop: Shop, pageAddress: string): string | null {
   const addressId = addressedProductId(pageAddress);
@@ -132,8 +188,7 @@ function shownProductId(page: Document, shop: Shop, pageAddress: string): string
     return null;
   }
   if (shop === "amazon") {
-    const shownId = page.querySelector(AMAZON_SHOWN_PRODUCT)?.getAttribute("value") ?? "";
-    return /^[A-Z0-9]{10}$/.test(shownId) ? shownId : addressId;
+    return amazonShownId(page) ?? addressId;
   }
   if (shop === "target") {
     const chosenAddress = page.querySelector(TARGET_CHOSEN_OPTION)?.getAttribute("href") ?? "";
@@ -143,8 +198,10 @@ function shownProductId(page: Document, shop: Shop, pageAddress: string): string
 }
 
 /** Say whether the product is in a department of packaged goods, or in none the page names. */
-function isPackagedGoods(page: Document): boolean {
-  const departments = [...(page.querySelector(DEPARTMENT_TRAIL)?.querySelectorAll("a") ?? [])]
+function isPackagedGoods(page: Document, shop: Shop): boolean {
+  const departments = [
+    ...(page.querySelector(DEPARTMENT_TRAILS[shop])?.querySelectorAll("a") ?? []),
+  ]
     .slice(0, 3)
     .map(wordsOf)
     .filter((department) => department !== "");
@@ -156,7 +213,8 @@ function isPackagedGoods(page: Document): boolean {
  *
  * @param page - The page.
  * @param pageAddress - Its address.
- * @returns What it says of its product, or null when it is not a page of packaged goods.
+ * @returns What it says of its product, or null when it is not a page of packaged goods, or
+ *   is changing from one size to another.
  */
 export function readProductPage(page: Document, pageAddress: string): ProductReading | null {
   const shop = shopOfHost(new URL(pageAddress).hostname);
@@ -165,16 +223,19 @@ export function readProductPage(page: Document, pageAddress: string): ProductRea
   }
   const productId = shownProductId(page, shop, pageAddress);
   const title = wordsOf(noticeAnchorOf(page, shop));
-  if (productId === null || title === "" || !isPackagedGoods(page)) {
+  if (productId === null || title === "" || !isPackagedGoods(page, shop)) {
+    return null;
+  }
+  if (shop === "amazon" && isBetweenSizes(page, productId)) {
     return null;
   }
   const sizeChoices = shop === "amazon" ? AMAZON_SIZE_CHOICES : [];
-  const chosenSize = firstRead(page, sizeChoices, packageSizeOf);
+  const chosenSize = firstRead(page, sizeChoices, sizeOnce);
   return {
     shop,
     productId,
     title,
-    size: chosenSize ?? packageSizeOf(title),
+    size: chosenSize ?? sizeOnce(title),
     sizeSource: chosenSize === null ? "title" : "size-choice",
     priceCents: firstRead(page, SHOP_SELECTORS[shop].prices, priceCentsOf),
     address: `${PRODUCT_ADDRESSES[shop]}${productId}`,

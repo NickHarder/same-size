@@ -4,7 +4,7 @@
  * remembers this visit and shows one short notice under the title (`notice-view.ts`).
  *
  * The shops draw prices late, and change product without loading a page: for seconds after the
- * address changes, the page still shows the product before. So each visit is watched for a while.
+ * address changes, Walmart and Target still show the product before. So each visit is watched for a while.
  * Nothing is said until two readings in a row agree and differ from the product before, and a
  * later reading corrects an earlier one, against the memory as it was when the visit began.
  *
@@ -22,6 +22,7 @@ import {
 import { type NoticeView, noticeView } from "./notice-view.ts";
 import {
   addressedProductId,
+  isShowingAddressed,
   noticeAnchorOf,
   type ProductReading,
   readProductPage,
@@ -36,7 +37,7 @@ const NOTICE_TAG = "same-size-notice";
 const READING_GAP_MILLISECONDS = 400;
 
 /** How much longer each wait gets once a page stops changing, and the longest wait. */
-const GAP_GROWTH = 1.6;
+const GAP_GROWTH = 2.2;
 const LONGEST_GAP_MILLISECONDS = 3000;
 
 /** How long a visit is watched. Walmart was seen to take three seconds to change product. */
@@ -80,12 +81,9 @@ function removeNotice(): void {
   shownNotice = null;
 }
 
-/** Say whether an element's words are light, so the page behind them is dark. */
-function isOnDarkPage(element: Element): boolean {
-  const [red = 0, green = 0, blue = 0] =
-    getComputedStyle(element)
-      .color.match(/[\d.]+/g)
-      ?.map(Number) ?? [];
+/** Say whether words of a colour are light, so the page behind them is dark. */
+function isOnDarkPage(color: string): boolean {
+  const [red = 0, green = 0, blue = 0] = color.match(/[\d.]+/g)?.map(Number) ?? [];
   return 0.299 * red + 0.587 * green + 0.114 * blue > LIGHT_TEXT_LUMINANCE;
 }
 
@@ -102,9 +100,14 @@ function drawNotice(view: NoticeView, anchor: Element): void {
   removeNotice();
   const host = document.createElement(NOTICE_TAG);
   const style = document.createElement("style");
-  style.textContent = NOTICE_STYLE;
+  const titleStyle = getComputedStyle(anchor);
+  // Target sets its title in from the column's edges: the notice lines up with the title's words.
+  style.textContent = `${NOTICE_STYLE}:host {
+    margin-left: calc(${titleStyle.marginLeft} + ${titleStyle.paddingLeft});
+    margin-right: calc(${titleStyle.marginRight} + ${titleStyle.paddingRight});
+  }`;
   const notice = document.createElement("div");
-  notice.className = `notice ${view.tone}${isOnDarkPage(anchor) ? " on-dark" : ""}`;
+  notice.className = `notice ${view.tone}${isOnDarkPage(titleStyle.color) ? " on-dark" : ""}`;
   notice.lang = "en";
   notice.setAttribute("role", view.tone === "shrunk" ? "status" : "note");
   notice.append(
@@ -274,8 +277,12 @@ navigation.addEventListener("currententrychange", () => {
   }
   visitedId = addressedId;
   removeNotice();
-  // What the page shows at this moment is still the product before.
-  void beginVisit(contentOf(readProductPage(document, location.href)));
+  // What the page shows at this moment is still the product before, unless the page says it is not.
+  void beginVisit(
+    isShowingAddressed(document, location.href)
+      ? ""
+      : contentOf(readProductPage(document, location.href)),
+  );
 });
 
 chrome.storage.onChanged.addListener((changes) => {

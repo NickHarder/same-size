@@ -50,9 +50,17 @@ No. Every script is in the package.
 
 ## Data usage (privacy practices tab)
 
-- Does not collect any of the listed data types: nothing read or kept is sent anywhere. The names,
-  addresses, sizes and prices of opened products are kept in the browser's extension storage, for
-  the person alone, and the privacy policy says so.
+Chrome asks for data that is only kept in the browser to be disclosed too. Tick these two, and no
+others:
+
+- **Website content**: the name, size, price and department of an opened product are read from its
+  page; the name, sizes and prices are kept.
+- **Web history**: the address of each opened product with a readable size is kept, with the first
+  and last day it was seen at each size.
+
+None of it is sent anywhere. It stays in the browser's extension storage, for the person alone, and
+the popup deletes it. The privacy policy says the same.
+
 - Certify: not sold to third parties; not used or transferred for purposes unrelated to the single
   purpose; not used for creditworthiness or lending.
 

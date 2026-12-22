@@ -386,7 +386,7 @@ function animationsOf(cut: Cut): StageAnimation[] {
               cameraStarts,
               cameraStarts + 1.6,
               { x: 50, y: 82 },
-              1.1,
+              1.04,
             )
           : cameraMovedIn("#swap-after-page", cameraStarts, cameraStarts + 1.6, WORDS_FOCUS, 1.5),
       );

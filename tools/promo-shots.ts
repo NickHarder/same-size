@@ -30,7 +30,7 @@ const DEMO_KEY = "product:walmart:10001";
 
 /** The windows the listing is taken in: wide for the wide pictures, narrow for the upright ones. */
 const WIDE_WINDOW = { width: 640, height: 420 } as const;
-const NARROW_WINDOW = { width: 400, height: 620 } as const;
+const NARROW_WINDOW = { width: 340, height: 620 } as const;
 
 const DAY_MILLISECONDS = 24 * 60 * 60 * 1000;
 

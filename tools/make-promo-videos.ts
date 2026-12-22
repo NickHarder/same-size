@@ -29,6 +29,7 @@ import {
   cameraMovedIn,
   cornerIconHtml,
   cornerIconShown,
+  easings,
   endCardAnimations,
   endCardHtml,
   type FamilyBrand,
@@ -192,8 +193,8 @@ interface Layout {
   readonly drawnBox: { left: number; top: number; width: number };
   /** The price and the ounces beside it, or under it. */
   readonly facts: { left: number; top: number; width: number };
-  /** The listing in the swap: its pictures, top and width. */
-  readonly listing: { before: Buffer; after: Buffer; top: number; width: number };
+  /** The listing in the swap: its pictures, and the top, width and height of its window. */
+  readonly listing: { before: Buffer; after: Buffer; top: number; width: number; height: number };
   /** Where the line under the picture goes. */
   readonly subTop: number;
 }
@@ -204,7 +205,13 @@ const WIDE_LAYOUT: Layout = {
   captionTop: 60,
   drawnBox: { left: 300, top: 180, width: 310 },
   facts: { left: 690, top: 262, width: 460 },
-  listing: { before: shots.listingBefore, after: shots.listingAfter, top: 160, width: 900 },
+  listing: {
+    before: shots.listingBefore,
+    after: shots.listingAfter,
+    top: 160,
+    width: 900,
+    height: 461,
+  },
   subTop: 645,
 };
 const UPRIGHT_LAYOUT: Layout = {
@@ -213,13 +220,27 @@ const UPRIGHT_LAYOUT: Layout = {
   captionTop: 150,
   drawnBox: { left: 205, top: 300, width: 330 },
   facts: { left: 60, top: 810, width: 600 },
-  listing: { before: shots.narrowBefore, after: shots.narrowAfter, top: 270, width: 610 },
+  listing: {
+    before: shots.narrowBefore,
+    after: shots.narrowAfter,
+    top: 270,
+    width: 640,
+    height: 800,
+  },
   subTop: 1110,
 };
 
+/** Where a window onto a picture is, and how much of it shows. */
+interface WindowBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** A picture in a window that hides what the camera leaves out; the picture is `<id>-page`. */
-function windowHtml(id: string, picture: Buffer, left: number, top: number, width: number): string {
-  const height = (cssHeightOf(picture) * width) / cssWidthOf(picture);
+function windowHtml(id: string, picture: Buffer, box: WindowBox): string {
+  const { left, top, width, height } = box;
   return `<div class="at window" id="${id}" style="left:${left}px;top:${top}px;width:${width}px;height:${height}px"><img
     id="${id}-page" src="${dataAddressOf(picture, "image/png")}" alt="" style="display:block;width:100%"></div>`;
 }
@@ -231,9 +252,40 @@ const SIDE_PICTURE_LEFT = 1280 - 60 - SIDE_PICTURE_WIDTH;
 /** Where the camera goes in on the wide listing: its name, the notice and the price. */
 const WORDS_FOCUS = { x: 100, y: 13 } as const;
 
-/** The popup's width in the list scene, and how much of its height is shown. */
-const POPUP_WIDTH = 500;
-const POPUP_SHOWN_HEIGHT = 580;
+/** The first visit's listing, whole. */
+const PRICE_WINDOW: WindowBox = {
+  left: SIDE_PICTURE_LEFT,
+  top: 180,
+  width: SIDE_PICTURE_WIDTH,
+  height:
+    (cssHeightOf(shots.listingFirstVisit) * SIDE_PICTURE_WIDTH) /
+    cssWidthOf(shots.listingFirstVisit),
+};
+
+/** The popup, larger than its window: the camera goes down it to what got smaller. */
+const LIST_WINDOW: WindowBox = {
+  left: SIDE_PICTURE_LEFT,
+  top: 80,
+  width: SIDE_PICTURE_WIDTH,
+  height: 560,
+};
+const LIST_PAN = "translateY(-37%)";
+
+/** Moves a picture in its window, from its top to the part that matters. */
+function pannedTo(
+  selector: string,
+  startSeconds: number,
+  endSeconds: number,
+  transform: string,
+): StageAnimation {
+  return {
+    selector,
+    keyframes: [
+      { at: startSeconds, transform: "translateY(0%) scale(1)", easing: easings.glide },
+      { at: endSeconds, transform },
+    ],
+  };
+}
 
 /** The stage for a layout: every scene, the corner icon. */
 function stageHtmlOf(layout: Layout, upright: boolean): string {
@@ -248,7 +300,7 @@ function stageHtmlOf(layout: Layout, upright: boolean): string {
     left: (layout.width - layout.listing.width) / 2,
     top: layout.listing.top,
     width: layout.listing.width,
-    height: (cssHeightOf(before) * layout.listing.width) / cssWidthOf(before),
+    height: layout.listing.height,
   };
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
   ${familyFontFaceCss(REPOSITORY_ROOT)}
@@ -278,8 +330,8 @@ function stageHtmlOf(layout: Layout, upright: boolean): string {
   </div>
 
   <div class="scene" id="swap">
-    ${windowHtml("swap-before", before, strokeBox.left, strokeBox.top, strokeBox.width)}
-    ${windowHtml("swap-after", after, strokeBox.left, strokeBox.top, strokeBox.width)}
+    ${windowHtml("swap-before", before, strokeBox)}
+    ${windowHtml("swap-after", after, strokeBox)}
     ${subtractStrokeHtml("swap-stroke", BRAND, strokeBox)}
     ${caption("swap-caption", "Now you\u2019ll know.")}
     <div class="at centered sub pop" id="swap-sub" style="top:${layout.subTop}px">It remembers the size from last time.</div>
@@ -290,12 +342,12 @@ function stageHtmlOf(layout: Layout, upright: boolean): string {
       ? ""
       : `<div class="scene" id="price">
     ${sideWords("price", "See the price per ounce.", "From your first visit, right under the name.")}
-    ${windowHtml("price-picture", shots.listingFirstVisit, SIDE_PICTURE_LEFT, 180, SIDE_PICTURE_WIDTH)}
+    ${windowHtml("price-picture", shots.listingFirstVisit, PRICE_WINDOW)}
   </div>
 
   <div class="scene" id="list">
     ${sideWords("list", "Everything that shrank, in one list.", "Forget any of it with one click.")}
-    <div class="at window pop" id="list-picture" style="left:${SIDE_PICTURE_LEFT + 100}px;top:70px;width:${POPUP_WIDTH}px;height:${POPUP_SHOWN_HEIGHT}px"><img id="list-popup" src="${dataAddressOf(shots.popup, "image/png")}" alt="" style="display:block;width:100%"></div>
+    ${windowHtml("list-picture", shots.popup, LIST_WINDOW)}
   </div>
 
   <div class="scene" id="shops">
@@ -381,12 +433,11 @@ function animationsOf(cut: Cut): StageAnimation[] {
       const cameraStarts = at(SWAP_MOMENTS.camera);
       animations.push(
         cut.upright
-          ? cameraMovedIn(
+          ? pannedTo(
               "#swap-after-page",
               cameraStarts,
-              cameraStarts + 1.6,
-              { x: 50, y: 82 },
-              1.04,
+              cameraStarts + 1.2,
+              "translateY(-14%) scale(1.08)",
             )
           : cameraMovedIn("#swap-after-page", cameraStarts, cameraStarts + 1.6, WORDS_FOCUS, 1.5),
       );
@@ -401,7 +452,7 @@ function animationsOf(cut: Cut): StageAnimation[] {
       animations.push(shownOnCut("#list-caption", startSeconds));
       animations.push(poppedIn("#list-picture", at(0.4), "translateY(60px) scale(.94)"));
       animations.push(poppedIn("#list-sub", at(1.4)));
-      animations.push(cameraMovedIn("#list-popup", at(1.9), at(3.3), { x: 50, y: 70 }, 1.04));
+      animations.push(pannedTo("#list-picture-page", at(1.1), at(2.3), LIST_PAN));
     }
     if (sceneName === "shops") {
       animations.push(shownOnCut("#shops-caption", startSeconds));

@@ -74,8 +74,8 @@ export function demoProductPage(product: DemoProduct, fontFaceCss: string): stri
     .price { display: block; margin: 12px 0; font-size: 30px; font-weight: 800; }
     button { font: inherit; font-weight: 700; color: #fff; background: #2f6b4a; border: 0; border-radius: 999px; padding: 11px 26px; }
     @media (max-width: 480px) {
-      .listing { grid-template-columns: 1fr; gap: 14px; height: 532px; padding: 20px; }
-      .picture { width: 172px; margin: 0 auto; }
+      .listing { grid-template-columns: 1fr; gap: 14px; height: 500px; padding: 20px; }
+      .picture { width: 128px; margin: 0 auto; }
     }
   </style></head><body><main class="listing">
     <div class="picture">${cerealBoxSvg(product.size)}</div>

@@ -68,16 +68,6 @@ function dataAddressOf(bytes: Buffer, mimeType: string): string {
   return `data:${mimeType};base64,${bytes.toString("base64")}`;
 }
 
-/** A PNG's width in CSS pixels: half its width in device pixels, from its header. */
-function cssWidthOf(png: Buffer): number {
-  return png.readUInt32BE(16) / 2;
-}
-
-/** A PNG's height in CSS pixels. */
-function cssHeightOf(png: Buffer): number {
-  return png.readUInt32BE(20) / 2;
-}
-
 const BRAND: FamilyBrand = {
   name: "Same Size",
   iconAddress: dataAddressOf(
@@ -252,15 +242,10 @@ const SIDE_PICTURE_LEFT = 1280 - 60 - SIDE_PICTURE_WIDTH;
 /** Where the camera goes in on the wide listing: its name, the notice and the price. */
 const WORDS_FOCUS = { x: 100, y: 13 } as const;
 
-/** The first visit's listing, whole. */
-const PRICE_WINDOW: WindowBox = {
-  left: SIDE_PICTURE_LEFT,
-  top: 180,
-  width: SIDE_PICTURE_WIDTH,
-  height:
-    (cssHeightOf(shots.listingFirstVisit) * SIDE_PICTURE_WIDTH) /
-    cssWidthOf(shots.listingFirstVisit),
-};
+/** The first visit's listing, across the stage, so its one line under the name can be read. */
+const PRICE_WINDOW: WindowBox = { left: 140, top: 160, width: 1000, height: 450 };
+const PRICE_ZOOM = 1.55;
+const PRICE_FOCUS = { x: 94, y: 13 } as const;
 
 /** The popup, larger than its window: the camera goes down it to what got smaller. */
 const LIST_WINDOW: WindowBox = {
@@ -341,8 +326,9 @@ function stageHtmlOf(layout: Layout, upright: boolean): string {
     upright
       ? ""
       : `<div class="scene" id="price">
-    ${sideWords("price", "See the price per ounce.", "From your first visit, right under the name.")}
+    ${caption("price-caption", "See the price per ounce.")}
     ${windowHtml("price-picture", shots.listingFirstVisit, PRICE_WINDOW)}
+    <div class="at centered sub pop" id="price-sub" style="top:${layout.subTop}px">From your first visit, right under the name.</div>
   </div>
 
   <div class="scene" id="list">
@@ -445,8 +431,10 @@ function animationsOf(cut: Cut): StageAnimation[] {
     if (sceneName === "price") {
       animations.push(shownOnCut("#price-caption", startSeconds));
       animations.push(poppedIn("#price-picture", at(0.4), "translateY(60px) scale(.94)"));
-      animations.push(poppedIn("#price-sub", at(1.4)));
-      animations.push(cameraMovedIn("#price-picture-page", at(1.6), at(3.2), WORDS_FOCUS, 1.5));
+      animations.push(poppedIn("#price-sub", at(2.6)));
+      animations.push(
+        cameraMovedIn("#price-picture-page", at(1.2), at(2.9), PRICE_FOCUS, PRICE_ZOOM),
+      );
     }
     if (sceneName === "list") {
       animations.push(shownOnCut("#list-caption", startSeconds));

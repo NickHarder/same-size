@@ -21,6 +21,11 @@ export interface PackageSize {
    * apart, and no unit price is worked out.
    */
   readonly countBeside: number | null;
+  /**
+   * What the price pays for, in the same base unit, or null when the words leave it open. The
+   * shop's own unit price settles it where the page prints one (`settledByShelf`).
+   */
+  readonly pricedQuantity: number | null;
   /** The size as the shop wrote it, for the notice: "18 oz", "6 x 12 fl oz", "1 oz, 18 Count". */
   readonly shownAs: string;
 }
@@ -95,6 +100,7 @@ const NOT_THE_SIZE: readonly RegExp[] = [
   /\d+(?:\.\d+)?\s?(?:\+|and up)\s?(?:lbs?\.?|pounds?|kg)(?![a-z])/gi,
   /\d+(?:\.\d+)?\s?(?:lbs?\.?|pounds?|kg)\s?(?:\+|and up|and over|capacity)/gi,
   /\b(?:up to|over|under|for|holds|supports)\s\d+(?:\.\d+)?\s?(?:lbs?\.?|pounds?|kg)(?![a-z])/gi,
+  /(?<![\d.])[1-6]?\d\s?g\s(?:[a-z-]+\s){0,3}protein\b/gi,
   /\d+(?:\.\d+)?\s?(?:g|grams?)\s(?:of\s)?(?:plant\s|whey\s|net\s|total\s|added\s)?(?:protein|fib(?:er|re)|sugars?|carbs?|collagen|whole grains?|fat)\b/gi,
   /=\s?\d+\s(?:[a-z]+\s){0,2}rolls?\b/gi,
   /(?<![\d.])[2-6]G\b/g,
@@ -140,7 +146,21 @@ const PACK_AFTER_WHOLE = /(?<=\d\s?(?:oz|lbs?|g|ml|l)\s?\/\s?)(\d+)\s?(?:pk|pack
 const PACK_AFTER_COUNT = /\d\s?ct\s?(?:-|\/|,)?\s?\d+\s?pk\b/i;
 
 /** "60 Count (6 Packs of 10)": the packs and what each holds. */
-const PACKS_OF_COUNT = /(?<![\d.])(\d+) packs of (\d+)(?![\d.])/i;
+const PACKS_OF_COUNT = /(?<![\d.])(\d+) packs? of (\d+)(?![\d.])/i;
+
+/**
+ * "11 Packs, 704 Wipes" and "8-Pack (640 Count)": the shops write the whole count beside the packs
+ * it comes in far more often than what each holds, and nothing says which.
+ */
+const PACKS_BESIDE_COUNT =
+  /(?<![\d.])\d+(?: packs\b(?! of)|[ -]?(?:pack|pk) ?\(\d+ (?:ct|count|wipes?)\b)/i;
+
+/** "(24) 5.5 oz Cans": how many, in brackets before the size of one. */
+const PACK_IN_BRACKETS = /\((\d{1,3})\)\s?(?=[\d.]+\s?-?\s?(?:fl|oz|ounce|lb|g|ml)\b)/gi;
+
+/** "40oz x2", "16.9oz*2": how many, after the size of one. */
+const PACK_AFTER_SIZE =
+  /(?<=\d\s?-?\s?(?:oz|ounces?|lbs?|g|ml|l)\.?\s?)[x×*]\s?(\d{1,3})(?![\d.]|\s?-?\s?(?:fl|oz|ounce|lb|g|ml)\b)/gi;
 
 /** The most a title can say, in letters: a shop's title is shorter, and a hostile page's is cut. */
 const LONGEST_WORDS = 600;
@@ -167,7 +187,12 @@ function plainWords(productWords: string): string {
           : written,
     )
     .replace(/\bhalf[ -](?=gal)/gi, "0.5 ")
-    .replace(PACK_AFTER_WHOLE, "$1ct");
+    .replace(PACK_AFTER_WHOLE, "$1ct")
+    .replace(PACK_IN_BRACKETS, "$1 x ")
+    .replace(PACK_AFTER_SIZE, " (Pack of $1)")
+    .replace(/(\d)[x×](?=\d+ ?(?:ct|count)\b)/gi, "$1 x ")
+    .replace(/\btwin[ -]pack\b/gi, "2 Pack")
+    .replace(/\btriple[ -]pack\b/gi, "3 Pack");
 }
 
 /** Read how many packages a pack holds, or 1 when the words name no pack. */
@@ -229,6 +254,21 @@ function measuresIn(words: string): FoundMeasure[] {
   return found;
 }
 
+/** Say whether measures are one package's size and that of a whole pack of them, and no other. */
+function isWholeAndPart(
+  measures: readonly FoundMeasure[],
+  part: number,
+  packCount: number,
+): boolean {
+  return (
+    packCount > 1 &&
+    measures.every(
+      ({ baseQuantity }) =>
+        isSameQuantity(part, baseQuantity) || isSameQuantity(part * packCount, baseQuantity),
+    )
+  );
+}
+
 /** Say whether a count is of rolls, whose sheets are counted apart. */
 function isRolls(measure: FoundMeasure): boolean {
   return /rolls?$/i.test(measure.written);
@@ -247,6 +287,7 @@ function countSizeOf(counts: readonly FoundMeasure[], words: string): PackageSiz
       dimension: "count",
       baseQuantity: isPerRoll ? rolls.baseQuantity * sheets.baseQuantity : rolls.baseQuantity,
       countBeside: isPerRoll ? null : sheets.baseQuantity,
+      pricedQuantity: isPerRoll ? rolls.baseQuantity * sheets.baseQuantity : null,
       shownAs: isPerRoll
         ? `${rolls.written} of ${sheets.written}`
         : `${rolls.written}, ${sheets.written}`,
@@ -261,22 +302,37 @@ function countSizeOf(counts: readonly FoundMeasure[], words: string): PackageSiz
           dimension: "count",
           baseQuantity: packCount,
           countBeside: null,
+          pricedQuantity: packCount,
           shownAs: `${packCount} Pack`,
         }
       : null;
   }
   if (counts.some((measure) => !isSameQuantity(first.baseQuantity, measure.baseQuantity))) {
-    return null;
+    // "600 Count (100 Count 6-Pack)" names the whole and the part.
+    const part = counts.reduce((least, one) =>
+      one.baseQuantity < least.baseQuantity ? one : least,
+    );
+    return isWholeAndPart(counts, part.baseQuantity, packCount)
+      ? {
+          dimension: "count",
+          baseQuantity: part.baseQuantity * packCount,
+          countBeside: null,
+          pricedQuantity: part.baseQuantity * packCount,
+          shownAs: `${packCount} x ${part.written}`,
+        }
+      : null;
   }
   const packsOfCount = PACKS_OF_COUNT.exec(words);
   const isWholeOfPacks =
     packsOfCount !== null &&
     Number(packsOfCount[1]) * Number(packsOfCount[2]) === first.baseQuantity;
-  if (packCount > 1 && PACK_AFTER_COUNT.test(words)) {
+  const isPackBeside = PACK_AFTER_COUNT.test(words) || PACKS_BESIDE_COUNT.test(words);
+  if (packCount > 1 && !isWholeOfPacks && isPackBeside) {
     return {
       dimension: "count",
       baseQuantity: first.baseQuantity,
       countBeside: packCount,
+      pricedQuantity: null,
       shownAs: `${first.written}, ${packCount} pack`,
     };
   }
@@ -286,6 +342,7 @@ function countSizeOf(counts: readonly FoundMeasure[], words: string): PackageSiz
     dimension: "count",
     baseQuantity: first.baseQuantity * packs,
     countBeside: null,
+    pricedQuantity: first.baseQuantity * packs,
     shownAs: packs > 1 ? `${packs} x ${first.written}` : first.written,
   };
 }
@@ -316,25 +373,22 @@ export function packageSizeOf(productWords: string): PackageSize | null {
   if (first === undefined) {
     return countSizeOf(counts, words);
   }
-  const packCount = packCountOf(words);
-  const others = measured.filter(
-    (measure) =>
-      measure.dimension === first.dimension &&
-      !isSameQuantity(first.baseQuantity, measure.baseQuantity),
+  const ofOneKind = measured.filter((measure) => measure.dimension === first.dimension);
+  const smallest = Math.min(...ofOneKind.map((measure) => measure.baseQuantity));
+  const isOneSize = ofOneKind.every((measure) =>
+    isSameQuantity(first.baseQuantity, measure.baseQuantity),
   );
-  // "6 Pack, 12 oz (72 oz total)" names the whole and the part; any other pair is not explained.
-  const smallest = Math.min(first.baseQuantity, ...others.map((other) => other.baseQuantity));
-  const isWholeAndPart =
-    packCount > 1 &&
-    [first, ...others].every(
-      ({ baseQuantity }) =>
-        isSameQuantity(smallest, baseQuantity) ||
-        isSameQuantity(smallest * packCount, baseQuantity),
-    );
-  if (others.length > 0 && !isWholeAndPart) {
+  // "6 Pack, 12 oz (72 oz total)" and "4 oz, 8 bars, 32 oz" name the whole and the part; any other
+  // pair is not explained.
+  const packCount = isOneSize
+    ? packCountOf(words)
+    : [packCountOf(words), ...counts.map((count) => count.baseQuantity)].find((packs) =>
+        isWholeAndPart(ofOneKind, smallest, packs),
+      );
+  if (packCount === undefined) {
     return null;
   }
-  const part = measured.find((measure) => measure.baseQuantity === smallest) ?? first;
+  const part = ofOneKind.find((measure) => isSameQuantity(smallest, measure.baseQuantity)) ?? first;
   const besides = counts.filter((count) => count.baseQuantity !== packCount);
   const beside = besides[0];
   const isOneCount = besides.every((count) => count.baseQuantity === beside?.baseQuantity);
@@ -344,6 +398,7 @@ export function packageSizeOf(productWords: string): PackageSize | null {
     dimension: part.dimension,
     baseQuantity: part.baseQuantity * packCount,
     countBeside: hasBeside ? beside.baseQuantity : null,
+    pricedQuantity: hasBeside ? null : part.baseQuantity * packCount,
     shownAs: hasBeside ? `${packedAs}, ${beside.written}` : packedAs,
   };
 }
@@ -354,27 +409,89 @@ export interface UnitPrice {
   readonly unitName: "oz" | "fl oz" | "item" | "100 sheets";
 }
 
+/** How many base units a unit price is for: an ounce, a fluid ounce, one item. */
+const BASE_UNITS_PRICED: Readonly<Record<SizeDimension, number>> = {
+  weight: GRAMS_PER_OUNCE,
+  volume: MILLILITRES_PER_FLUID_OUNCE,
+  count: 1,
+};
+
+/** The shop's own units for a unit price: the kind it measures, and ours to one of them. */
+const SHELF_UNITS: Readonly<Record<string, readonly [kind: "ounces" | "items", ours: number]>> = {
+  ounce: ["ounces", 1],
+  "fluid ounce": ["ounces", 1],
+  "fl oz": ["ounces", 1],
+  oz: ["ounces", 1],
+  pound: ["ounces", 16],
+  lb: ["ounces", 16],
+  count: ["items", 1],
+  "100 count": ["items", 100],
+  "100 sheets": ["items", 100],
+};
+
+/** How far a unit price may be from the shop's, which is rounded to a cent. */
+const SHELF_TOLERANCE = 0.06;
+const SHELF_ROUNDING_CENTS = 0.6;
+
+/**
+ * Check a size against the unit price the shop itself prints, "($0.24 / ounce)". It settles what
+ * the words leave open ("1 oz, 40 Count" is 40 oz), and where no reading of the words gives the
+ * shop's price, no unit price is shown: Same Size never contradicts the shelf.
+ *
+ * @param size - The size, as its words were read.
+ * @param priceCents - The price paid, in cents.
+ * @param shelfWords - The shop's own unit price, or "" when the page has none.
+ * @returns The size, with the quantity the price pays for settled.
+ */
+export function settledByShelf(
+  size: PackageSize,
+  priceCents: number,
+  shelfWords: string,
+): PackageSize {
+  const [, dollars, unit] = /\$([\d.,]+)[^/]*\/\s?([^)]+)/.exec(shelfWords) ?? [];
+  const [kind, unitsEach] = SHELF_UNITS[unit?.trim().toLowerCase() ?? ""] ?? [];
+  const shelfCents = Number(dollars?.replaceAll(",", "")) * 100;
+  const isOneKind =
+    size.dimension === "count"
+      ? kind === "items" && /sheets/i.test(unit ?? "") === isSheets(size)
+      : kind === "ounces";
+  // A listing the shop counts as one item says nothing of what is in it.
+  const isOneItem = kind === "items" && shelfCents === priceCents;
+  if (unitsEach === undefined || !isOneKind || !(shelfCents > 0) || isOneItem) {
+    return size;
+  }
+  const centsOfOne = priceCents * unitsEach * BASE_UNITS_PRICED[size.dimension];
+  const tolerance = Math.max(shelfCents * SHELF_TOLERANCE, SHELF_ROUNDING_CENTS);
+  const readings = [size.baseQuantity, size.baseQuantity * (size.countBeside ?? 1)];
+  return {
+    ...size,
+    pricedQuantity:
+      readings.find((quantity) => Math.abs(centsOfOne / quantity - shelfCents) <= tolerance) ??
+      null,
+  };
+}
+
+/** Say whether a size counts sheets, which are priced by the hundred. */
+function isSheets(size: PackageSize): boolean {
+  return /sheets?$/i.test(size.shownAs);
+}
+
 /**
  * Work out the price per ounce, fluid ounce, item or hundred sheets.
  *
  * @param priceCents - The price paid, in cents.
  * @param size - The package size.
- * @returns The unit price, or null when the size leaves a count unexplained.
+ * @returns The unit price, or null when it is not known what the price pays for.
  */
 export function unitPriceOf(priceCents: number, size: PackageSize): UnitPrice | null {
-  if (size.countBeside !== null) {
+  if (size.pricedQuantity === null) {
     return null;
   }
-  if (size.dimension === "weight") {
-    return { centsPerUnit: (priceCents * GRAMS_PER_OUNCE) / size.baseQuantity, unitName: "oz" };
+  const centsPerUnit = (priceCents * BASE_UNITS_PRICED[size.dimension]) / size.pricedQuantity;
+  if (size.dimension !== "count") {
+    return { centsPerUnit, unitName: size.dimension === "weight" ? "oz" : "fl oz" };
   }
-  if (size.dimension === "volume") {
-    return {
-      centsPerUnit: (priceCents * MILLILITRES_PER_FLUID_OUNCE) / size.baseQuantity,
-      unitName: "fl oz",
-    };
-  }
-  return /sheets?$/i.test(size.shownAs)
-    ? { centsPerUnit: (priceCents * 100) / size.baseQuantity, unitName: "100 sheets" }
-    : { centsPerUnit: priceCents / size.baseQuantity, unitName: "item" };
+  return isSheets(size)
+    ? { centsPerUnit: centsPerUnit * 100, unitName: "100 sheets" }
+    : { centsPerUnit, unitName: "item" };
 }

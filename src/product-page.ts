@@ -3,7 +3,7 @@
  * department it is in, from the shop's own markup. A page it cannot read gives null, and Same Size
  * says nothing there.
  */
-import { type PackageSize, packageSizeOf } from "./size.ts";
+import { type PackageSize, packageSizeOf, settledByShelf } from "./size.ts";
 
 /** The shops Same Size reads. */
 export type Shop = "amazon" | "walmart" | "target";
@@ -66,6 +66,9 @@ const AMAZON_SIZE_CHOICES: readonly string[] = [
   "#productOverview_feature_div tr.po-net_content_volume td:last-child",
   "#productOverview_feature_div tr.po-unit_count td:last-child",
 ];
+
+/** Amazon's own unit price, "($0.24 / ounce)", beside the price paid. */
+const AMAZON_SHELF_PRICE = "#corePriceDisplay_desktop_feature_div .pricePerUnit";
 
 /** Amazon's own mark of the size on show, when the address names the whole family of sizes. */
 const AMAZON_SHOWN_PRODUCT = "input#ASIN";
@@ -231,13 +234,17 @@ export function readProductPage(page: Document, pageAddress: string): ProductRea
   }
   const sizeChoices = shop === "amazon" ? AMAZON_SIZE_CHOICES : [];
   const chosenSize = firstRead(page, sizeChoices, sizeOnce);
+  const size = chosenSize ?? sizeOnce(title);
+  const priceCents = firstRead(page, SHOP_SELECTORS[shop].prices, priceCentsOf);
+  const shelfWords = shop === "amazon" ? wordsOf(page.querySelector(AMAZON_SHELF_PRICE)) : "";
   return {
     shop,
     productId,
     title,
-    size: chosenSize ?? sizeOnce(title),
+    size:
+      size === null || priceCents === null ? size : settledByShelf(size, priceCents, shelfWords),
     sizeSource: chosenSize === null ? "title" : "size-choice",
-    priceCents: firstRead(page, SHOP_SELECTORS[shop].prices, priceCentsOf),
+    priceCents,
     address: `${PRODUCT_ADDRESSES[shop]}${productId}`,
   };
 }

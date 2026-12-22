@@ -23,6 +23,7 @@ function ounces(quantity: number, seenAt: number, more: Partial<SeenSize> = {}):
     dimension: "weight",
     baseQuantity: quantity * 28.3495,
     countBeside: null,
+    pricedQuantity: quantity * 28.3495,
     shownAs: `${quantity} oz`,
     sizeSource: "title",
     firstSeenAt: seenAt,
@@ -122,6 +123,12 @@ describe("the memory", () => {
     expect("changeShare" in verdict && verdict.changeShare).toBeCloseTo(-0.1, 5);
   });
 
+  it("calls a pack of two become a single a different package: exactly half did not shrink", () => {
+    const single = ounces(16, DECEMBER_19);
+    expect(verdictAfter(ounces(32, MARCH_3), single).kind).toBe("different-package");
+    expect(verdictAfter(single, ounces(32, DECEMBER_19 + DAY)).kind).toBe("different-package");
+  });
+
   it("calls a six-pack become a single a different package, not a smaller product", () => {
     const sixPack = ounces(96, MARCH_3);
     const single = ounces(16, DECEMBER_19);
@@ -167,6 +174,15 @@ describe("the memory", () => {
       priceCents: 499,
     };
     const kept = recordFrom({ title: "Cereal", address: "x", sizes: [sighting], latest: sighting });
-    expect(kept?.sizes).toEqual([{ ...ounces(18, MARCH_3), baseQuantity: 510.291 }]);
+    expect(kept?.sizes).toEqual([
+      { ...ounces(18, MARCH_3), baseQuantity: 510.291, pricedQuantity: 510.291 },
+    ]);
+  });
+
+  it("reads what version 0.1.1 kept, with no unit price where a count stood beside the size", () => {
+    const { pricedQuantity, ...kept } = ounces(1, MARCH_3, { countBeside: 40 });
+    const record = recordFrom({ title: "Chips", address: "x", sizes: [kept] });
+    expect(record?.sizes[0]?.pricedQuantity).toBeNull();
+    expect(pricedQuantity).not.toBeNull();
   });
 });

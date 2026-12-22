@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 /**
  * Reading product pages (`src/product-page.ts`): each shop's id, title, size and price paid, from
- * its markup or its structured data; a page that is not a product page gives nothing.
+ * markup as the shops wrote it in December 2026; a page that is not one of packaged goods gives
+ * nothing.
  */
 import { describe, expect, it } from "vitest";
 
 import {
-  packageSizeOfReading,
+  addressedProductId,
   priceCentsOf,
   readProductPage,
   shopOfHost,
@@ -20,18 +21,28 @@ function pageOf(bodyHtml: string): Document {
   );
 }
 
+/** Target's trail of departments. */
+function trailOf(...departments: string[]): string {
+  const links = departments.map((name) => `<a href="/c">${name}</a>`).join("");
+  return `<nav aria-label="Breadcrumbs">${links}</nav>`;
+}
+
 describe("product pages", () => {
   it("knows its three shops by host", () => {
     expect(shopOfHost("www.amazon.com")).toBe("amazon");
     expect(shopOfHost("www.walmart.com")).toBe("walmart");
     expect(shopOfHost("www.target.com")).toBe("target");
     expect(shopOfHost("www.amazon.co.uk")).toBeNull();
+    expect(shopOfHost("www.amazon.com.example.com")).toBeNull();
   });
 
-  it("reads prices as shops write them", () => {
+  it("reads prices as shops write them, and no price from a range", () => {
     expect(priceCentsOf("$4.98")).toBe(498);
     expect(priceCentsOf("Now $1,134.00")).toBe(113400);
+    expect(priceCentsOf("$1134.00")).toBe(113400);
     expect(priceCentsOf("current price $5")).toBe(500);
+    expect(priceCentsOf("$3.29 - $6.19")).toBeNull();
+    expect(priceCentsOf("$0.00")).toBeNull();
     expect(priceCentsOf("See price in cart")).toBeNull();
   });
 
@@ -40,43 +51,81 @@ describe("product pages", () => {
       <span id="productTitle"> Cheerios Heart Healthy Cereal, 18 oz </span>
       <div id="variation_size_name"><span class="selection">16.3 Ounce (Pack of 1)</span></div>
       <div id="corePriceDisplay_desktop_feature_div"><span class="priceToPay"><span class="a-offscreen">$4.99</span></span></div>`);
-    const reading = readProductPage(
-      page,
-      "https://www.amazon.com/Cheerios-Healthy/dp/B00I8G7PVK/ref=sr_1_1?keywords=cheerios",
-    );
-    expect(reading).toMatchObject({
+    expect(
+      readProductPage(
+        page,
+        "https://www.amazon.com/Cheerios-Healthy/dp/B00I8G7PVK/ref=sr_1_1?keywords=cheerios",
+      ),
+    ).toMatchObject({
       shop: "amazon",
       productId: "B00I8G7PVK",
       title: "Cheerios Heart Healthy Cereal, 18 oz",
+      size: { shownAs: "16.3 Ounce" },
+      sizeSource: "size-choice",
       priceCents: 499,
-      address: "https://www.amazon.com/Cheerios-Healthy/dp/B00I8G7PVK/ref=sr_1_1",
+      address: "https://www.amazon.com/dp/B00I8G7PVK",
     });
-    const size = reading === null ? null : packageSizeOfReading(reading);
-    expect(size?.shownAs).toBe("16.3 Ounce");
   });
 
-  it("reads a Walmart page's price from its content attribute, and its structured data", () => {
+  it("reads Amazon's price when its screen-reader copy is empty, as it now is", () => {
+    const page = pageOf(`<span id="productTitle">Oat Cereal, 18 oz</span>
+      <div id="corePriceDisplay_desktop_feature_div"><span class="a-price priceToPay"><span class="a-offscreen"> </span><span aria-hidden="true"><span class="a-price-symbol">$</span><span class="a-price-whole">19<span class="a-price-decimal">.</span></span><span class="a-price-fraction">97</span></span></span></div>`);
+    expect(readProductPage(page, "https://www.amazon.com/dp/B00I8G7PVK")?.priceCents).toBe(1997);
+  });
+
+  it("names the Amazon size on show when the address names the family of sizes", () => {
+    const page = pageOf(`<span id="productTitle">Oat Cereal, 18 oz</span>
+      <input type="hidden" id="ASIN" value="B0CHILD001">`);
+    expect(readProductPage(page, "https://www.amazon.com/dp/B0PARENT01")).toMatchObject({
+      productId: "B0CHILD001",
+      address: "https://www.amazon.com/dp/B0CHILD001",
+    });
+  });
+
+  it("reads a Walmart page", () => {
     const page = pageOf(`
-      <h1 id="main-title">Great Value Peanut Butter, 40 oz</h1>
-      <span itemprop="price" content="4.12">Now $4.12</span>
-      <script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Great Value Peanut Butter, 40 oz","offers":{"@type":"Offer","price":4.12}}</script>`);
-    const reading = readProductPage(
-      page,
-      "https://www.walmart.com/ip/Great-Value-Peanut-Butter/10315012",
+      <nav aria-label="breadcrumb"><a>Food</a>/<a>Baking</a></nav>
+      <h1 id="main-title" itemprop="name">(4 pack) Light Brown Sugar, 32 oz</h1>
+      <span itemprop="price">Now $8.32</span>`);
+    expect(
+      readProductPage(page, "https://www.walmart.com/ip/Light-Brown-Sugar/15399405063"),
+    ).toMatchObject({
+      shop: "walmart",
+      productId: "15399405063",
+      size: { shownAs: "4 x 32 oz" },
+      priceCents: 832,
+      address: "https://www.walmart.com/ip/15399405063",
+    });
+  });
+
+  it("tells apart the sizes and flavours Target keeps at one address", () => {
+    const family = "https://www.target.com/p/cheerios-breakfast-cereal/-/A-94740943";
+    const honeyNut = pageOf(`${trailOf("Target", "Grocery", "Cereal")}
+      <h1 data-test="product-title">Honey Nut Cheerios - 18.8oz: Gluten-Free</h1>
+      <span data-test="product-price">$5.29</span>`);
+    expect(readProductPage(honeyNut, `${family}?preselect=81875234`)).toMatchObject({
+      productId: "81875234",
+      size: { shownAs: "18.8oz" },
+      address: "https://www.target.com/p/-/A-81875234",
+    });
+    const chosen = pageOf(`<h1 data-test="product-title">Apple Cinnamon Cheerios - 19oz</h1>
+      <div data-test="@web/ExpandedVariationComponent">
+        <button aria-label="Flavor, Apple Cinnamon, selected" href="/p/-/-/A-81877852"></button>
+        <button aria-label="Flavor, Chocolate" href="/p/-/-/A-81878152"></button></div>`);
+    expect(readProductPage(chosen, family)?.productId).toBe("81877852");
+    expect(addressedProductId(`${family}?preselect=81875234`)).toBe("81875234");
+    expect(addressedProductId(`${family}?preselect=<b>`)).toBe("94740943");
+  });
+
+  it("says nothing of things that aren't used up", () => {
+    const tumbler = pageOf(`${trailOf("Target", "Kitchen & Dining", "Tumblers")}
+      <h1 data-test="product-title">Stainless Steel Tumbler 30 oz</h1>`);
+    expect(readProductPage(tumbler, "https://www.target.com/p/x/-/A-90551302")).toBeNull();
+    const diapers = pageOf(`${trailOf("Target", "Baby", "Diapers")}
+      <h1 data-test="product-title">Active Fit Diapers - Size 6 - 84ct</h1>`);
+    expect(readProductPage(diapers, "https://www.target.com/p/x/-/A-82984217")?.size?.shownAs).toBe(
+      "84ct",
     );
-    expect(reading).toMatchObject({ shop: "walmart", productId: "10315012", priceCents: 412 });
-  });
-
-  it("falls back on structured data when the shop's markup moved", () => {
-    const page = pageOf(`
-      <script type="application/ld+json">{"@graph":[{"@type":"BreadcrumbList"},{"@type":"Product","name":"Good & Gather Honey Oat Cereal - 14oz","offers":[{"price":"3.19"}]}]}</script>`);
-    const reading = readProductPage(page, "https://www.target.com/p/honey-oat/-/A-79436567");
-    expect(reading).toMatchObject({
-      shop: "target",
-      productId: "79436567",
-      title: "Good & Gather Honey Oat Cereal - 14oz",
-      priceCents: 319,
-    });
   });
 
   it("gives nothing on a search page or another site", () => {

@@ -5,6 +5,8 @@
   --muted: #666a76;
   --hairline: #e4ded1;
   --accent: #1f5c8a;
+  --card: #ffffff;
+  --wash: #e8f0f7;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -14,6 +16,8 @@
     --muted: #a9adb8;
     --hairline: #2a3142;
     --accent: #9cc7ea;
+    --card: #1d2536;
+    --wash: #1d2a3d;
   }
 }
 /* The ground fills the whole tab, not only the height of the text. */
@@ -62,9 +66,28 @@ strong {
 a {
   color: var(--accent);
 }
-kbd {
-  font: inherit;
-  padding: 0 0.3rem;
+
+/* The example on the welcome page: a product's title with the notice under it. */
+figure {
+  margin: 1.5rem 0;
+  padding: 1.25rem 1.5rem;
   border: 1px solid var(--hairline);
-  border-radius: 0.25rem;
+  border-radius: 12px;
+  background: var(--card);
+}
+.product {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.notice {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--wash);
+  font-size: 0.95rem;
+}
+.notice strong {
+  display: block;
 }

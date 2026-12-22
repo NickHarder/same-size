@@ -57,8 +57,14 @@ const UNIT_WORDS: readonly UnitWord[] = [
   { pattern: "qts?|quarts?", dimension: "volume", baseUnitsEach: 946.353 },
   { pattern: "pt|pints?", dimension: "volume", baseUnitsEach: 473.176 },
   {
+    // Eggs: "1dz", "1.5 dz", "1 Dozen".
+    pattern: "dz|dozen",
+    dimension: "count",
+    baseUnitsEach: 12,
+  },
+  {
     pattern:
-      "ct|count|sheets?|(?:[a-z]+ ){0,2}rolls?|pods?|pacs|tablets?|capsules?|caplets?|softgels?|gummies|bags?|wipes?|diapers?|bars?|sticks?|treats?|k-cups?",
+      "ct|count|sheets?|(?:[a-z]+ ){0,2}rolls?|pods?|pacs|tablets?|capsules?|caplets?|softgels?|gummies|bags?|wipes?|diapers?|bars?|sticks?|treats?|k-cups?|pouches|tabs?|refills?",
     dimension: "count",
     baseUnitsEach: 1,
   },
@@ -113,6 +119,15 @@ const PACK_PATTERNS: readonly RegExp[] = [
   new RegExp(`(?<![\\d.])(\\d+)\\s?[x×]\\s?(?=[\\d.]+\\s?-?\\s?(?:${ANY_UNIT})(?![a-z]))`, "i"),
 ];
 
+/** "7.76oz/4pk": Target writes the whole package first, so the four are already in the weight. */
+const PACK_AFTER_WHOLE = /(?<=\d\s?(?:oz|lbs?|g|ml|l)\s?\/\s?)(\d+)\s?(?:pk|pack)\b/gi;
+
+/** "378ct - 9pk": the shops write this for the whole and for each pack, so it is not multiplied. */
+const PACK_AFTER_COUNT = /\d\s?ct\s?(?:-|\/|,)?\s?\d+\s?pk\b/i;
+
+/** "60 Count (6 Packs of 10)": the packs and what each holds. */
+const PACKS_OF_COUNT = /(?<![\d.])(\d+) packs of (\d+)(?![\d.])/i;
+
 /** The most a title can say, in letters: a shop's title is shorter, and a hostile page's is cut. */
 const LONGEST_WORDS = 600;
 
@@ -137,7 +152,8 @@ function plainWords(productWords: string): string {
           ? String(Number(whole ?? 0) + Number(top) / Number(bottom))
           : written,
     )
-    .replace(/\bhalf[ -](?=gal)/gi, "0.5 ");
+    .replace(/\bhalf[ -](?=gal)/gi, "0.5 ")
+    .replace(PACK_AFTER_WHOLE, "$1ct");
 }
 
 /** Read how many packages a pack holds, or 1 when the words name no pack. */
@@ -237,8 +253,20 @@ function countSizeOf(counts: readonly FoundMeasure[], words: string): PackageSiz
   if (counts.some((measure) => !isSameQuantity(first.baseQuantity, measure.baseQuantity))) {
     return null;
   }
+  const packsOfCount = PACKS_OF_COUNT.exec(words);
+  const isWholeOfPacks =
+    packsOfCount !== null &&
+    Number(packsOfCount[1]) * Number(packsOfCount[2]) === first.baseQuantity;
+  if (packCount > 1 && PACK_AFTER_COUNT.test(words)) {
+    return {
+      dimension: "count",
+      baseQuantity: first.baseQuantity,
+      countBeside: packCount,
+      shownAs: `${first.written}, ${packCount} pack`,
+    };
+  }
   // "12 Count Pack" and "12 Bars, Pack of 12" name one number twice.
-  const packs = packCount === first.baseQuantity ? 1 : packCount;
+  const packs = isWholeOfPacks || packCount === first.baseQuantity ? 1 : packCount;
   return {
     dimension: "count",
     baseQuantity: first.baseQuantity * packs,

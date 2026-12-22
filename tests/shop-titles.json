@@ -240,5 +240,93 @@
   {
     "title": "(4 pack) Great Value Light Brown Sugar, 32 oz",
     "shownAs": "4 x 32 oz"
+  },
+  {
+    "title": "Vital Farms Pasture-Raised Grade A Large Eggs - 1dz",
+    "shownAs": "1dz",
+    "priceCents": 679,
+    "shelfCents": 57
+  },
+  {
+    "title": "Vital Farms Pasture Raised Large Eggs - 1.5 dz",
+    "shownAs": "1.5 dz",
+    "priceCents": 989,
+    "shelfCents": 55
+  },
+  {
+    "title": "The Happy Egg Co. Happy Egg Co. Large Brown Grade A Free Range Eggs - 12ct/1 dz",
+    "shownAs": "12ct",
+    "priceCents": 599,
+    "shelfCents": 50
+  },
+  {
+    "title": "Barebells Nutrition Bars - Cookies & Cream - 7.76oz/4pk",
+    "shownAs": "7.76oz, 4ct"
+  },
+  {
+    "title": "Huggies Extra Large Unscented Baby Wipes - 378ct - 9pk",
+    "shownAs": "378ct, 9 pack"
+  },
+  {
+    "title": "Chobani Peach on the Bottom Nonfat Greek Yogurt - 11g Protein 4pk/5.3oz Cups",
+    "shownAs": "4 x 5.3oz",
+    "priceCents": 499,
+    "shelfCents": 24
+  },
+  {
+    "title": "OIKOS REMIX Vanilla with Chocolate and Graham Greek Yogurt - 11g Protein 4.5oz",
+    "shownAs": "4.5oz",
+    "priceCents": 149,
+    "shelfCents": 33
+  },
+  {
+    "title": "Graza Sizzle Extra Virgin Olive Oil for Cooking - 750ml",
+    "shownAs": "750ml",
+    "priceCents": 1399,
+    "shelfCents": 55
+  },
+  {
+    "title": "Mahatma Enriched Extra Long Grain Rice - 2lbs",
+    "shownAs": "2lbs",
+    "priceCents": 299,
+    "shelfCents": 9
+  },
+  {
+    "title": "Chips Ahoy! Original Chocolate Chip Cookies Family Size -18.2oz",
+    "shownAs": "18.2oz",
+    "priceCents": 529,
+    "shelfCents": 29
+  },
+  {
+    "title": "The Original Donut Shop, One Step Cinnamon Toast Crunch Latte K-Cup Coffee Pods, 60 Count (6 Packs of 10)",
+    "shownAs": "60 Count"
+  },
+  {
+    "title": "Fruit Roll-Ups, Fruit by the Foot, Gushers Gluten Free Fruit Flavored Snacks (16 Pouches)",
+    "shownAs": "16 Pouches"
+  },
+  {
+    "title": "Finish Power Dishwasher Pods, Dishwasher Detergent Dish Soap, Dishwashing Tablets, Deep Clean, 84 Tabs",
+    "shownAs": "84 Tabs"
+  },
+  {
+    "title": "Gillette Labs Razor Blade Refills, Compatible with Exfoliating Bar & Heated Razor, 4 Refills",
+    "shownAs": "4 Refills"
+  },
+  {
+    "title": "Oscar Mayer Naturally Hardwood Smoked Bacon Mega Pack, 22 oz Pack, 23-25 slices",
+    "shownAs": "22 oz"
+  },
+  {
+    "title": "Ground Beef, 73% Lean/27% Fat, All Natural*, 17g Protein per Serving, Fresh, 2 lb Tray",
+    "shownAs": "2 lb"
+  },
+  {
+    "title": "KIND Breakfast Protein Bars, Peanut Butter, Gluten Free, 8g Protein, 1.76 oz, 6 Packs",
+    "shownAs": "6 x 1.76 oz"
+  },
+  {
+    "title": "Great Value Black Tea Bags, 100 Count, 8 oz (226 g)",
+    "shownAs": "8 oz, 100 Count"
   }
 ]

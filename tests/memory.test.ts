@@ -35,7 +35,8 @@ function ounces(quantity: number, seenAt: number, more: Partial<SeenSize> = {}):
 /** The record after visits that saw these sizes, in order. */
 function visited(...seen: SeenSize[]): ProductRecord {
   const record = seen.reduce<ProductRecord | null>(
-    (before, now) => recordAfter(before, "Cereal", "https://www.amazon.com/dp/B000", now),
+    (before, now) =>
+      recordAfter(before, `Cereal, ${now.shownAs}`, "https://www.amazon.com/dp/B000", now),
     null,
   );
   if (record === null) {
@@ -69,6 +70,15 @@ describe("the memory", () => {
       before: { shownAs: "18 oz" },
     });
     expect("changeShare" in verdict && verdict.changeShare).toBeCloseTo(-0.094, 3);
+  });
+
+  it("raises no alarm when an update reads the very same title differently", () => {
+    const title = "Protein Bars - 7.76oz/4pk";
+    const address = "https://www.target.com/p/-/A-1";
+    const before = recordAfter(null, title, address, ounces(31.04, MARCH_3));
+    const after = recordAfter(before, title, address, ounces(24, DECEMBER_19));
+    expect(after.sizes).toHaveLength(1);
+    expect(verdictOf(after, DECEMBER_19)).toEqual({ kind: "same-size", since: MARCH_3 });
   });
 
   it("dates the size before by the day it was last seen, with that day's price", () => {
@@ -105,8 +115,8 @@ describe("the memory", () => {
 
   it("catches fewer in the package when each stays the same", () => {
     const verdict = verdictAfter(
-      ounces(1, MARCH_3, { countBeside: 40 }),
-      ounces(1, DECEMBER_19, { countBeside: 36 }),
+      ounces(1, MARCH_3, { countBeside: 40, shownAs: "1 oz, 40 Count" }),
+      ounces(1, DECEMBER_19, { countBeside: 36, shownAs: "1 oz, 36 Count" }),
     );
     expect(verdict).toMatchObject({ kind: "smaller", isCount: true });
     expect("changeShare" in verdict && verdict.changeShare).toBeCloseTo(-0.1, 5);

@@ -115,7 +115,9 @@ export function recordAfter(
   const sizes = record?.sizes ?? [];
   const lastIndex = sizes.findLastIndex((seen) => isComparable(seen, now));
   const last = sizes[lastIndex];
-  const isSeenAgain = last !== undefined && changeBetween(last, now) === null;
+  // The very words read before can't have shrunk: an update of Same Size reads them differently.
+  const isSameTitle = now.sizeSource === "title" && record?.title === title;
+  const isSeenAgain = last !== undefined && (isSameTitle || changeBetween(last, now) === null);
   return {
     title,
     address,

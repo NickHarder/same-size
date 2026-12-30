@@ -1,6 +1,7 @@
 {
   "name": "same-size",
   "version": "0.1.2",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "description": "A Chrome extension that remembers package sizes and tells you when a product got smaller. Nothing leaves your browser.",
